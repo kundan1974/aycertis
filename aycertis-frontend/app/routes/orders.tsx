@@ -2,6 +2,8 @@ import MainLayout from "../components/MainLayout"
 import { useState, useEffect } from "react"
 import { useNavigate } from "react-router"
 import { PurchaseOrdersTab } from "./purchase-orders"
+import SalesOrderViewModal from "../components/SalesOrderViewModal"
+import SalesOrderFormModal from "../components/SalesOrderFormModal"
 
 function SalesOrdersTab() {
   const navigate = useNavigate()
@@ -14,6 +16,13 @@ function SalesOrdersTab() {
   const [orders, setOrders] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+
+  const [viewModalOpen, setViewModalOpen] = useState(false)
+  const [selectedOrder, setSelectedOrder] = useState<any>(null)
+
+  const [formModalOpen, setFormModalOpen] = useState(false)
+  const [formLoading, setFormLoading] = useState(false)
+  const [formError, setFormError] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     const token = localStorage.getItem("access_token")
@@ -101,7 +110,10 @@ function SalesOrdersTab() {
           </h1>
           <p className="text-slate-600 mt-2">View, create, and manage sales orders placed by customers</p>
         </div>
-        <button className="px-8 py-3 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-xl shadow-lg hover:from-blue-600 hover:to-green-600 hover:shadow-xl transition-all duration-300 font-semibold flex items-center gap-2">
+        <button
+          className="px-8 py-3 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-xl shadow-lg hover:from-blue-600 hover:to-green-600 hover:shadow-xl transition-all duration-300 font-semibold flex items-center gap-2"
+          onClick={() => setFormModalOpen(true)}
+        >
           <span className="text-lg">+</span>
           Add Sales Order
         </button>
@@ -320,7 +332,13 @@ function SalesOrdersTab() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex gap-1">
-                        <button className="px-3 py-1 bg-gradient-to-r from-blue-100 to-blue-200 text-blue-700 rounded-md hover:from-blue-200 hover:to-blue-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md">
+                        <button
+                          className="px-3 py-1 bg-gradient-to-r from-blue-100 to-blue-200 text-blue-700 rounded-md hover:from-blue-200 hover:to-blue-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
+                          onClick={() => {
+                            setSelectedOrder(order)
+                            setViewModalOpen(true)
+                          }}
+                        >
                           View
                         </button>
                         <button className="px-3 py-1 bg-gradient-to-r from-green-100 to-green-200 text-green-700 rounded-md hover:from-green-200 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md">
@@ -338,6 +356,42 @@ function SalesOrdersTab() {
           </table>
         </div>
       </div>
+      <SalesOrderViewModal
+        open={viewModalOpen}
+        onClose={() => setViewModalOpen(false)}
+        order={selectedOrder}
+        loading={false}
+        error={undefined}
+      />
+      <SalesOrderFormModal
+        open={formModalOpen}
+        onClose={() => setFormModalOpen(false)}
+        onSubmit={async (data) => {
+          setFormLoading(true)
+          setFormError(undefined)
+          try {
+            const token = localStorage.getItem("access_token")
+            const res = await fetch("/api/inventory/sale-orders/", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify(data),
+            })
+            if (!res.ok) throw new Error("Failed to create sales order")
+            setFormModalOpen(false)
+            // Optionally, refresh the orders list
+            window.location.reload()
+          } catch (err: any) {
+            setFormError(err.message || "Failed to create sales order")
+          } finally {
+            setFormLoading(false)
+          }
+        }}
+        loading={formLoading}
+        error={formError}
+      />
     </div>
   )
 }

@@ -16,6 +16,7 @@ from .serializers import (
     SaleOrderSerializer, SaleOrderItemSerializer, InventoryTransactionSerializer,
     PaymentSerializer, AuditLogSerializer
 )
+from django.db import transaction
 
 # Product ViewSet
 class ProductViewSet(viewsets.ModelViewSet):
@@ -36,6 +37,54 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['get'], url_path='inventory-stats')
+    def inventory_stats(self, request, pk=None):
+        from django.db.models import Sum, Max
+        product = self.get_object()
+        # Current stock
+        current_stock = Batch.objects.filter(product=product, status='active').aggregate(total=Sum('quantity'))['total'] or 0
+        # Last quantity ordered
+        last_po_item = PurchaseOrderItem.objects.filter(product=product).order_by('-created_at').first()
+        last_quantity_ordered = last_po_item.quantity if last_po_item else 0
+        # Last quantity received
+        last_batch = Batch.objects.filter(product=product).order_by('-created_at').first()
+        last_quantity_received = last_batch.quantity if last_batch else 0
+        # Total quantity ordered
+        total_quantity_ordered = PurchaseOrderItem.objects.filter(product=product).aggregate(total=Sum('quantity'))['total'] or 0
+        # Total quantity received
+        total_quantity_received = Batch.objects.filter(product=product).aggregate(total=Sum('quantity'))['total'] or 0
+        # Total quantity sold
+        total_quantity_sold = SaleOrderItem.objects.filter(product=product).aggregate(total=Sum('quantity'))['total'] or 0
+        # All batches
+        batches = Batch.objects.filter(product=product).order_by('-created_at')
+        batch_data = BatchSerializer(batches, many=True).data
+        # Last 5 inventory transactions
+        transactions = InventoryTransaction.objects.filter(batch__product=product).order_by('-date')[:5]
+        transaction_data = InventoryTransactionSerializer(transactions, many=True).data
+        # Last 5 purchase orders
+        po_items = PurchaseOrderItem.objects.filter(product=product).order_by('-created_at')[:5]
+        po_ids = list(po_items.values_list('purchase_order_id', flat=True))
+        purchase_orders = PurchaseOrder.objects.filter(id__in=po_ids)
+        purchase_order_data = PurchaseOrderSerializer(purchase_orders, many=True).data
+        # Last 5 sale orders
+        so_items = SaleOrderItem.objects.filter(product=product).order_by('-created_at')[:5]
+        so_ids = list(so_items.values_list('sale_order_id', flat=True))
+        sale_orders = SaleOrder.objects.filter(id__in=so_ids)
+        sale_order_data = SaleOrderSerializer(sale_orders, many=True).data
+        return Response({
+            'product': ProductSerializer(product).data,
+            'current_stock': current_stock,
+            'last_quantity_ordered': last_quantity_ordered,
+            'last_quantity_received': last_quantity_received,
+            'total_quantity_ordered': total_quantity_ordered,
+            'total_quantity_received': total_quantity_received,
+            'total_quantity_sold': total_quantity_sold,
+            'batches': batch_data,
+            'recent_transactions': transaction_data,
+            'recent_purchase_orders': purchase_order_data,
+            'recent_sale_orders': sale_order_data,
+        })
 
 # Manufacturer ViewSet
 class ManufacturerViewSet(viewsets.ModelViewSet):
@@ -89,6 +138,44 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             item_serializer.is_valid(raise_exception=True)
             item_serializer.save()
         return Response(self.get_serializer(purchase_order).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='receive')
+    def receive(self, request, pk=None):
+        """Mark PO as received and enter batch details for each item."""
+        po = self.get_object()
+        if po.status == 'received':
+            return Response({'detail': 'Purchase order already received.'}, status=status.HTTP_400_BAD_REQUEST)
+        items_data = request.data.get('items', [])
+        with transaction.atomic():
+            for item_entry in items_data:
+                poi_id = item_entry.get('purchase_order_item_id')
+                batches = item_entry.get('batches', [])
+                try:
+                    poi = PurchaseOrderItem.objects.get(id=poi_id, purchase_order=po)
+                except PurchaseOrderItem.DoesNotExist:
+                    return Response({'detail': f'PurchaseOrderItem {poi_id} not found for this PO.'}, status=status.HTTP_400_BAD_REQUEST)
+                for batch in batches:
+                    batch_obj = Batch.objects.create(
+                        product=poi.product,
+                        batch_number=batch['batch_number'],
+                        manufacture_date=batch['manufacture_date'],
+                        expiry_date=batch['expiry_date'],
+                        quantity=batch['quantity'],
+                        purchase_order_item=poi,
+                        status='active',
+                    )
+                    InventoryTransaction.objects.create(
+                        batch=batch_obj,
+                        transaction_type='IN',
+                        quantity=batch['quantity'],
+                        reference_type='PurchaseOrder',
+                        reference_id=po.id,
+                        user=request.user,
+                        remarks=f"Received via PO-{po.id}"
+                    )
+            po.status = 'received'
+            po.save()
+        return Response(self.get_serializer(po).data)
 
 # PurchaseOrderItem ViewSet
 class PurchaseOrderItemViewSet(viewsets.ModelViewSet):

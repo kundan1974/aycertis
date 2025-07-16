@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
 import PurchaseOrderFormModal from "../components/PurchaseOrderFormModal"
 import PurchaseOrderViewModal from "../components/PurchaseOrderViewModal"
+import PurchaseOrderReceiveModal from "../components/PurchaseOrderReceiveModal"
 
 export function PurchaseOrdersTab() {
   const navigate = useNavigate()
@@ -14,6 +15,8 @@ export function PurchaseOrdersTab() {
   const [modalError, setModalError] = useState("")
   const [viewModalOpen, setViewModalOpen] = useState(false)
   const [viewOrder, setViewOrder] = useState<any>(null)
+  const [receiveModalOpen, setReceiveModalOpen] = useState(false)
+  const [receiveOrder, setReceiveOrder] = useState<any>(null)
 
   // Search/filter states
   const [search, setSearch] = useState("")
@@ -73,9 +76,28 @@ export function PurchaseOrdersTab() {
     setEditOrder(order)
     setModalOpen(true)
   }
-  function handleView(order: any) {
-    setViewOrder(order)
-    setViewModalOpen(true)
+  function handleView(orderSummary: any) {
+    setModalLoading(true);
+    setModalError("");
+    setViewOrder(null);
+    const token = localStorage.getItem("access_token");
+    fetch(`/api/inventory/purchase-orders/${orderSummary.id}/`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Failed to fetch order details");
+        return res.json();
+      })
+      .then((data) => {
+        setViewOrder(data);
+        setModalLoading(false);
+        setViewModalOpen(true);
+      })
+      .catch(() => {
+        setModalError("Could not load order details");
+        setModalLoading(false);
+        setViewModalOpen(true);
+      });
   }
   function handleModalClose() {
     setModalOpen(false)
@@ -84,6 +106,14 @@ export function PurchaseOrdersTab() {
   function handleViewModalClose() {
     setViewModalOpen(false)
     setViewOrder(null)
+  }
+  function handleReceive(order: any) {
+    setReceiveOrder(order)
+    setReceiveModalOpen(true)
+  }
+  function handleReceiveModalClose() {
+    setReceiveModalOpen(false)
+    setReceiveOrder(null)
   }
   async function handleModalSubmit(data: any) {
     setModalLoading(true)
@@ -184,6 +214,8 @@ export function PurchaseOrdersTab() {
         open={viewModalOpen}
         onClose={handleViewModalClose}
         order={viewOrder}
+        loading={modalLoading}
+        error={modalError}
       />
       <PurchaseOrderFormModal
         open={modalOpen}
@@ -192,6 +224,12 @@ export function PurchaseOrdersTab() {
         onSubmit={handleModalSubmit}
         loading={modalLoading}
         error={modalError}
+      />
+      <PurchaseOrderReceiveModal
+        open={receiveModalOpen}
+        onClose={handleReceiveModalClose}
+        purchaseOrder={receiveOrder}
+        onSuccess={fetchOrders}
       />
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10">
@@ -435,9 +473,14 @@ export function PurchaseOrdersTab() {
                         >
                           Edit
                         </button>
-                        <button className="px-3 py-1 bg-gradient-to-r from-red-100 to-red-200 text-red-700 rounded-md hover:from-red-200 hover:to-red-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md">
-                          Delete
-                        </button>
+                        {order.status === "pending" && (
+                          <button
+                            className="px-3 py-1 bg-gradient-to-r from-blue-200 to-green-200 text-green-800 rounded-md hover:from-blue-300 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
+                            onClick={() => handleReceive(order)}
+                          >
+                            Receive
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

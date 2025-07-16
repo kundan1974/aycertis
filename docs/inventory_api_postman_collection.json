@@ -123,6 +123,26 @@
             },
             "url": { "raw": "{{base_url_inventory}}/purchase-orders/", "host": ["{{base_url_inventory}}"], "path": ["purchase-orders", ""] }
           }
+        },
+        {
+          "name": "Receive Purchase Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}", "type": "text" },
+              { "key": "Content-Type", "value": "application/json", "type": "text" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"purchase_order_item_id\": 1,\n      \"batches\": [\n        {\n          \"batch_number\": \"BATCH001\",\n          \"manufacture_date\": \"2024-07-01\",\n          \"expiry_date\": \"2026-07-01\",\n          \"quantity\": 50\n        }\n      ]\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url_inventory}}/purchase-orders/1/receive/",
+              "host": ["{{base_url_inventory}}"],
+              "path": ["purchase-orders", "1", "receive", ""]
+            },
+            "description": "Receive a purchase order and enter batch details for each item. Marks the PO as received, creates batch records, and logs inventory transactions."
+          }
         }
       ]
     },

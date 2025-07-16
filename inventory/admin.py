@@ -31,8 +31,8 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
 
 @admin.register(PurchaseOrderItem)
 class PurchaseOrderItemAdmin(admin.ModelAdmin):
-    list_display = ("purchase_order", "product", "batch_number", "quantity", "unit_price", "expiry_date")
-    search_fields = ("purchase_order__id", "product__name", "batch_number")
+    list_display = ("purchase_order", "product", "quantity", "unit_price")
+    search_fields = ("purchase_order__id", "product__name")
 
 @admin.register(Batch)
 class BatchAdmin(admin.ModelAdmin):

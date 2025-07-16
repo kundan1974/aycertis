@@ -49,6 +49,7 @@ Authorization: Bearer <access_token>
 - `GET /purchase-orders/{id}/` — Retrieve a purchase order
 - `PUT /purchase-orders/{id}/` — Update a purchase order
 - `DELETE /purchase-orders/{id}/` — Delete a purchase order
+- `POST /purchase-orders/{id}/receive/` — **Receive a purchase order and enter batch details**
 
 #### **Sample Create Purchase Order Request**
 ```json
@@ -64,14 +65,39 @@ Authorization: Bearer <access_token>
     {
       "product_id": 1,
       "quantity": 100,
-      "unit_price": "100.00",
-      "batch_number": "BATCH001",
-      "manufacture_date": "2024-06-01",
-      "expiry_date": "2026-06-01"
+      "unit_price": "100.00"
     }
   ]
 }
 ```
+
+#### **Sample Receive Purchase Order Request**
+```json
+{
+  "items": [
+    {
+      "purchase_order_item_id": 1,
+      "batches": [
+        {
+          "batch_number": "BATCH001",
+          "manufacture_date": "2024-07-01",
+          "expiry_date": "2026-07-01",
+          "quantity": 50
+        },
+        {
+          "batch_number": "BATCH002",
+          "manufacture_date": "2024-07-01",
+          "expiry_date": "2026-07-01",
+          "quantity": 50
+        }
+      ]
+    }
+  ]
+}
+```
+
+- This endpoint marks the purchase order as received, creates batch records for each item, and logs inventory transactions.
+- Only available for purchase orders with status `pending`.
 
 ### **Purchase Order Items**
 - `GET /purchase-order-items/` — List all purchase order items

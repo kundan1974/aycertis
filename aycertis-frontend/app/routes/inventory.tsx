@@ -4,6 +4,7 @@ import Sidebar from "../components/Sidebar";
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
 import MainLayout from "../components/MainLayout";
+import ProductInventoryDetailModal from "../components/ProductInventoryDetailModal"
 
 interface Product {
   id: number
@@ -53,6 +54,8 @@ export default function Inventory() {
   const [deleteError, setDeleteError] = useState("")
   const [search, setSearch] = useState("");
   const [searchTimeout, setSearchTimeout] = useState<NodeJS.Timeout | null>(null);
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
+  const [detailProductId, setDetailProductId] = useState<number | null>(null)
 
   useEffect(() => {
     const token = localStorage.getItem("access_token")
@@ -298,9 +301,22 @@ export default function Inventory() {
     localStorage.removeItem("refresh_token")
     navigate("/login", { replace: true })
   }
+  function handleViewDetails(productId: number) {
+    setDetailProductId(productId)
+    setDetailModalOpen(true)
+  }
+  function handleDetailModalClose() {
+    setDetailModalOpen(false)
+    setDetailProductId(null)
+  }
 
   return (
     <MainLayout active="inventory">
+      <ProductInventoryDetailModal
+        open={detailModalOpen}
+        onClose={handleDetailModalClose}
+        productId={detailProductId}
+      />
       <div className="max-w-7xl mx-auto">
         {/* Header Section */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10">
@@ -477,18 +493,23 @@ export default function Inventory() {
                       <td className="px-6 py-4">
                         <div className="flex gap-2">
                           <button
+                            className="px-3 py-1 bg-gradient-to-r from-blue-100 to-blue-200 text-blue-700 rounded-md hover:from-blue-200 hover:to-blue-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
+                            onClick={() => handleViewDetails(product.id)}
+                          >
+                            View
+                          </button>
+                          <button
+                            className="px-3 py-1 bg-gradient-to-r from-green-100 to-green-200 text-green-700 rounded-md hover:from-green-200 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
                             onClick={() => openEditModal(product)}
-                            className="px-4 py-2 bg-gradient-to-r from-blue-100 to-blue-200 text-blue-700 rounded-lg hover:from-blue-200 hover:to-blue-300 transition-all duration-300 text-sm font-semibold shadow-sm hover:shadow-md"
                           >
                             Edit
                           </button>
                           {user.role === "admin" && (
                             <button
+                              className="px-3 py-1 bg-gradient-to-r from-red-100 to-red-200 text-red-700 rounded-md hover:from-red-200 hover:to-red-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
                               onClick={() => handleDelete(product)}
-                              className="px-4 py-2 bg-gradient-to-r from-red-100 to-red-200 text-red-700 rounded-lg hover:from-red-200 hover:to-red-300 transition-all duration-300 text-sm font-semibold shadow-sm hover:shadow-md"
-                              disabled={deletingId === product.id}
                             >
-                              {deletingId === product.id ? "Deleting..." : "Delete"}
+                              Delete
                             </button>
                           )}
                         </div>

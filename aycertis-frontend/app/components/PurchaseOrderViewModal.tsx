@@ -77,17 +77,33 @@ const PurchaseOrderViewModal: React.FC<PurchaseOrderViewModalProps> = ({ open, o
                     </tr>
                   </thead>
                   <tbody>
-                    {(order.items || []).map((item: any, idx: number) => (
-                      <tr key={idx} className="border-b border-slate-100">
-                        <td className="px-3 py-2">{item.product?.name || item.product_id}</td>
-                        <td className="px-3 py-2">{item.quantity}</td>
-                        <td className="px-3 py-2">₹{item.unit_price}</td>
-                        <td className="px-3 py-2">{item.batch_number || "--"}</td>
-                        <td className="px-3 py-2">{item.manufacture_date || "--"}</td>
-                        <td className="px-3 py-2">{item.expiry_date || "--"}</td>
-                        <td className="px-3 py-2">₹{(parseFloat(item.unit_price || 0) * parseFloat(item.quantity || 0)).toFixed(2)}</td>
-                      </tr>
-                    ))}
+                    {(order.items || []).map((item: any, idx: number) => {
+                      if (item.batches && item.batches.length > 0) {
+                        return item.batches.map((batch: any, bIdx: number) => (
+                          <tr key={idx + '-' + bIdx} className="border-b border-slate-100">
+                            <td className="px-3 py-2">{item.product?.name || item.product_id}</td>
+                            <td className="px-3 py-2">{batch.quantity}</td>
+                            <td className="px-3 py-2">₹{item.unit_price}</td>
+                            <td className="px-3 py-2">{batch.batch_number || "--"}</td>
+                            <td className="px-3 py-2">{batch.manufacture_date || "--"}</td>
+                            <td className="px-3 py-2">{batch.expiry_date || "--"}</td>
+                            <td className="px-3 py-2">₹{(parseFloat(item.unit_price || 0) * parseFloat(batch.quantity || 0)).toFixed(2)}</td>
+                          </tr>
+                        ));
+                      } else {
+                        return (
+                          <tr key={idx} className="border-b border-slate-100">
+                            <td className="px-3 py-2">{item.product?.name || item.product_id}</td>
+                            <td className="px-3 py-2">{item.quantity}</td>
+                            <td className="px-3 py-2">₹{item.unit_price}</td>
+                            <td className="px-3 py-2">--</td>
+                            <td className="px-3 py-2">--</td>
+                            <td className="px-3 py-2">--</td>
+                            <td className="px-3 py-2">₹{(parseFloat(item.unit_price || 0) * parseFloat(item.quantity || 0)).toFixed(2)}</td>
+                          </tr>
+                        );
+                      }
+                    })}
                   </tbody>
                 </table>
               </div>

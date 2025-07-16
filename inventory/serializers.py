@@ -23,12 +23,17 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
     product = ProductSerializer(read_only=True)
     product_id = serializers.PrimaryKeyRelatedField(queryset=Product.objects.all(), source='product', write_only=True)
     purchase_order_id = serializers.PrimaryKeyRelatedField(queryset=PurchaseOrder.objects.all(), source='purchase_order', write_only=True, required=False)
+    batches = serializers.SerializerMethodField(read_only=True)
+
+    def get_batches(self, obj):
+        from .models import Batch
+        batches = Batch.objects.filter(purchase_order_item=obj)
+        return BatchSerializer(batches, many=True).data
     
     class Meta:
         model = PurchaseOrderItem
         fields = [
-            'id', 'product', 'product_id', 'purchase_order_id', 'quantity', 'unit_price',
-            'batch_number', 'manufacture_date', 'expiry_date', 'created_at', 'updated_at'
+            'id', 'product', 'product_id', 'purchase_order_id', 'quantity', 'unit_price', 'created_at', 'updated_at', 'batches'
         ]
 
 class PurchaseOrderSerializer(serializers.ModelSerializer):
