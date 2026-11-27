@@ -1,215 +1,152 @@
-"use client"
-
-import type { Route } from "./+types/home"
-import { useEffect, useState } from "react"
-import { useNavigate } from "react-router"
-import logo from "../media/logo_black.png"
-import Sidebar from "../components/Sidebar"
-import MainLayout from "../components/MainLayout"
+import type { Route } from "./+types/home";
+import { useEffect, useState } from "react";
+import { redirect } from "react-router";
+import MainLayout from "../components/MainLayout";
+import { useAuth } from "../context/AuthContext";
+import {
+  apiFetch,
+  getAccessToken,
+  unwrapList,
+  type InventoryTransaction,
+  type Product,
+  type PurchaseOrder,
+  type SaleOrder,
+} from "../lib/api";
 
 export function meta({}: Route.MetaArgs) {
-  return [{ title: "Dashboard | Aycertis" }, { name: "description", content: "Aycertis Inventory Dashboard" }]
+  return [
+    { title: "Dashboard | Aycertis" },
+    { name: "description", content: "Aycertis Inventory Dashboard" },
+  ];
 }
 
-function getInitials(name?: string) {
-  if (!name) return "U"
-  return name
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .toUpperCase()
+interface ExpiredStockReport {
+  expired?: unknown[];
+  expiring_soon?: unknown[];
+  total_count?: number;
+}
+
+interface OutstandingPaymentsReport {
+  total?: string;
+  total_payables?: string;
+  total_receivables?: string;
 }
 
 export default function Home() {
-  const navigate = useNavigate()
-  const [user, setUser] = useState<any>({})
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [loadingProfile, setLoadingProfile] = useState(true)
-  const [profileError, setProfileError] = useState("")
+  const { user } = useAuth();
 
   // Dashboard data states
-  const [dashboardLoading, setDashboardLoading] = useState(true)
-  const [dashboardError, setDashboardError] = useState("")
-  const [totalProducts, setTotalProducts] = useState<number | null>(null)
-  const [lowStock, setLowStock] = useState<number | null>(null)
-  const [expiredStock, setExpiredStock] = useState<number | null>(null)
-  const [outstandingPayments, setOutstandingPayments] = useState<string | null>(null)
-  const [recentMovements, setRecentMovements] = useState<any[]>([])
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
+  const [totalProducts, setTotalProducts] = useState<number | null>(null);
+  const [lowStock, setLowStock] = useState<number | null>(null);
+  const [expiredStock, setExpiredStock] = useState<number | null>(null);
+  const [outstandingPayments, setOutstandingPayments] = useState<string | null>(null);
+  const [recentMovements, setRecentMovements] = useState<InventoryTransaction[]>([]);
 
   // Sales & Purchase Orders
-  const [salesOrders, setSalesOrders] = useState<any[]>([])
-  const [salesOrdersLoading, setSalesOrdersLoading] = useState(true)
-  const [salesOrdersError, setSalesOrdersError] = useState("")
-  const [salesOrdersKPIs, setSalesOrdersKPIs] = useState<{ total: number; pending: number; totalValue: number }>({
-    total: 0,
-    pending: 0,
-    totalValue: 0,
-  })
+  const [salesOrders, setSalesOrders] = useState<SaleOrder[]>([]);
+  const [salesOrdersLoading, setSalesOrdersLoading] = useState(true);
+  const [salesOrdersError, setSalesOrdersError] = useState("");
+  const [salesOrdersKPIs, setSalesOrdersKPIs] = useState({ total: 0, pending: 0, totalValue: 0 });
 
-  const [purchaseOrders, setPurchaseOrders] = useState<any[]>([])
-  const [purchaseOrdersLoading, setPurchaseOrdersLoading] = useState(true)
-  const [purchaseOrdersError, setPurchaseOrdersError] = useState("")
-  const [purchaseOrdersKPIs, setPurchaseOrdersKPIs] = useState<{ total: number; pending: number; totalValue: number }>({
-    total: 0,
-    pending: 0,
-    totalValue: 0,
-  })
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [purchaseOrdersLoading, setPurchaseOrdersLoading] = useState(true);
+  const [purchaseOrdersError, setPurchaseOrdersError] = useState("");
+  const [purchaseOrdersKPIs, setPurchaseOrdersKPIs] = useState({ total: 0, pending: 0, totalValue: 0 });
 
   // Accordion states
-  const [showInventory, setShowInventory] = useState(true)
-  const [showSales, setShowSales] = useState(false)
-  const [showPurchase, setShowPurchase] = useState(false)
+  const [showInventory, setShowInventory] = useState(true);
+  const [showSales, setShowSales] = useState(false);
+  const [showPurchase, setShowPurchase] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token")
-    if (!token) {
-      navigate("/login", { replace: true })
-      return
-    }
-    // Fetch user profile
-    setLoadingProfile(true)
-    setProfileError("")
-    fetch("/api/auth/profile/", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) {
-          throw new Error("Failed to fetch profile")
-        }
-        return res.json()
-      })
-      .then((data) => {
-        if (data) setUser(data)
-        setLoadingProfile(false)
-      })
-      .catch((err) => {
-        setProfileError("Could not load profile")
-        setLoadingProfile(false)
-      })
-  }, [navigate])
+    if (!getAccessToken()) return;
+    let cancelled = false;
 
-  useEffect(() => {
-    const token = localStorage.getItem("access_token")
-    if (!token) return
-    setDashboardLoading(true)
-    setDashboardError("")
-    // Fetch all dashboard data in parallel
+    setDashboardLoading(true);
+    setDashboardError("");
     Promise.all([
-      fetch("/api/inventory/products/", { headers: { Authorization: `Bearer ${token}` } }),
-      fetch("/api/inventory/reports/low-stock/", { headers: { Authorization: `Bearer ${token}` } }),
-      fetch("/api/inventory/reports/expired-stock/", { headers: { Authorization: `Bearer ${token}` } }),
-      fetch("/api/inventory/reports/outstanding-payments/", { headers: { Authorization: `Bearer ${token}` } }),
-      fetch("/api/inventory/inventory-transactions/?limit=5", { headers: { Authorization: `Bearer ${token}` } }),
+      apiFetch<Product[] | { results: Product[]; count: number }>("/api/inventory/products/"),
+      apiFetch<unknown[]>("/api/inventory/reports/low-stock/"),
+      apiFetch<ExpiredStockReport>("/api/inventory/reports/expired-stock/"),
+      apiFetch<OutstandingPaymentsReport>("/api/inventory/reports/outstanding-payments/"),
+      apiFetch<InventoryTransaction[] | { results: InventoryTransaction[] }>("/api/inventory/inventory-transactions/?limit=5"),
     ])
-      .then(async ([productsRes, lowStockRes, expiredRes, paymentsRes, movementsRes]) => {
-        if ([productsRes, lowStockRes, expiredRes, paymentsRes, movementsRes].some((r) => r.status === 401)) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return
-        }
-        if ([productsRes, lowStockRes, expiredRes, paymentsRes, movementsRes].some((r) => !r.ok)) {
-          throw new Error("Failed to fetch dashboard data")
-        }
-        const products = await productsRes.json()
-        const lowStock = await lowStockRes.json()
-        const expired = await expiredRes.json()
-        const payments = await paymentsRes.json()
-        const movements = await movementsRes.json()
-        setTotalProducts(Array.isArray(products) ? products.length : products.count || 0)
-        setLowStock(Array.isArray(lowStock) ? lowStock.length : lowStock.count || 0)
-        setExpiredStock(Array.isArray(expired) ? expired.length : expired.count || 0)
-        setOutstandingPayments(payments && typeof payments === "object" && payments.total ? payments.total : "--")
-        setRecentMovements(Array.isArray(movements) ? movements.slice(0, 5) : (movements.results || []).slice(0, 5))
-        setDashboardLoading(false)
+      .then(([products, lowStockRes, expiredRes, paymentsRes, movementsRes]) => {
+        if (cancelled) return;
+        const productsList = unwrapList(products);
+        setTotalProducts(Array.isArray(products) ? products.length : products.count ?? productsList.length);
+        setLowStock(Array.isArray(lowStockRes) ? lowStockRes.length : 0);
+
+        const expiredCount =
+          typeof expiredRes?.total_count === "number"
+            ? expiredRes.total_count
+            : (expiredRes?.expired?.length || 0) + (expiredRes?.expiring_soon?.length || 0);
+        setExpiredStock(expiredCount);
+
+        const totalOutstanding = Number.parseFloat(paymentsRes?.total || "0");
+        setOutstandingPayments(`₹${totalOutstanding.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+
+        setRecentMovements(unwrapList(movementsRes).slice(0, 5));
+        setDashboardLoading(false);
       })
       .catch((err) => {
-        setDashboardError("Could not load dashboard data")
-        setDashboardLoading(false)
-      })
-  }, [navigate])
+        if (cancelled) return;
+        setDashboardError(err?.message || "Could not load dashboard data");
+        setDashboardLoading(false);
+      });
 
-  // Fetch Sales Orders
-  useEffect(() => {
-    const token = localStorage.getItem("access_token")
-    if (!token) return
-    setSalesOrdersLoading(true)
-    setSalesOrdersError("")
-    fetch("/api/inventory/sale-orders/?limit=5", { headers: { Authorization: `Bearer ${token}` } })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) throw new Error("Failed to fetch sales orders")
-        return res.json()
-      })
+    // Fetch Sales Orders (all for accurate KPIs, display latest 5)
+    setSalesOrdersLoading(true);
+    setSalesOrdersError("");
+    apiFetch<SaleOrder[] | { results: SaleOrder[] }>("/api/inventory/sale-orders/")
       .then((data) => {
-        if (!data) return
-        const orders = Array.isArray(data) ? data : data.results || []
-        setSalesOrders(orders)
-        // KPIs
+        if (cancelled) return;
+        const orders = unwrapList(data);
+        setSalesOrders(orders.slice(0, 5));
         setSalesOrdersKPIs({
-          total: data.count || orders.length,
-          pending: orders.filter((o: any) => o.status === "pending").length,
-          totalValue: orders.reduce((sum: number, o: any) => sum + Number.parseFloat(o.total_amount || 0), 0),
-        })
-        setSalesOrdersLoading(false)
+          total: orders.length,
+          pending: orders.filter((o) => o.status === "pending").length,
+          totalValue: orders
+            .filter((o) => o.status !== "cancelled")
+            .reduce((sum, o) => sum + Number.parseFloat(o.total_amount || "0"), 0),
+        });
+        setSalesOrdersLoading(false);
       })
-      .catch(() => {
-        setSalesOrdersError("Could not load sales orders")
-        setSalesOrdersLoading(false)
-      })
-  }, [navigate])
+      .catch((err) => {
+        if (cancelled) return;
+        setSalesOrdersError(err?.message || "Could not load sales orders");
+        setSalesOrdersLoading(false);
+      });
 
-  // Fetch Purchase Orders
-  useEffect(() => {
-    const token = localStorage.getItem("access_token")
-    if (!token) return
-    setPurchaseOrdersLoading(true)
-    setPurchaseOrdersError("")
-    fetch("/api/inventory/purchase-orders/?limit=5", { headers: { Authorization: `Bearer ${token}` } })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) throw new Error("Failed to fetch purchase orders")
-        return res.json()
-      })
+    // Fetch Purchase Orders (all for accurate KPIs, display latest 5)
+    setPurchaseOrdersLoading(true);
+    setPurchaseOrdersError("");
+    apiFetch<PurchaseOrder[] | { results: PurchaseOrder[] }>("/api/inventory/purchase-orders/")
       .then((data) => {
-        if (!data) return
-        const orders = Array.isArray(data) ? data : data.results || []
-        setPurchaseOrders(orders)
-        // KPIs
+        if (cancelled) return;
+        const orders = unwrapList(data);
+        setPurchaseOrders(orders.slice(0, 5));
         setPurchaseOrdersKPIs({
-          total: data.count || orders.length,
-          pending: orders.filter((o: any) => o.status === "pending").length,
-          totalValue: orders.reduce((sum: number, o: any) => sum + Number.parseFloat(o.total_amount || 0), 0),
-        })
-        setPurchaseOrdersLoading(false)
+          total: orders.length,
+          pending: orders.filter((o) => o.status === "pending").length,
+          totalValue: orders
+            .filter((o) => o.status !== "cancelled")
+            .reduce((sum, o) => sum + Number.parseFloat(o.total_amount || "0"), 0),
+        });
+        setPurchaseOrdersLoading(false);
       })
-      .catch(() => {
-        setPurchaseOrdersError("Could not load purchase orders")
-        setPurchaseOrdersLoading(false)
-      })
-  }, [navigate])
+      .catch((err) => {
+        if (cancelled) return;
+        setPurchaseOrdersError(err?.message || "Could not load purchase orders");
+        setPurchaseOrdersLoading(false);
+      });
 
-  const handleLogout = () => {
-    localStorage.removeItem("access_token")
-    localStorage.removeItem("refresh_token")
-    navigate("/login", { replace: true })
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <MainLayout active="dashboard">
@@ -220,10 +157,11 @@ export default function Home() {
             Dashboard
           </h1>
           <p className="text-slate-600 mt-2 text-lg">
-            Welcome{user.first_name ? `, ${user.first_name}` : ""}! Here's your business overview.
+            Welcome{user?.first_name ? `, ${user.first_name}` : ""}! Here's your business overview.
           </p>
         </div>
       </div>
+
       {/* Dashboard Widgets */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 mb-10">
         {/* Total Products Card */}
@@ -323,7 +261,7 @@ export default function Home() {
                 </div>
                 <div className="text-xs text-slate-500">
                   Total Value:{" "}
-                  <span className="font-medium text-slate-700">₹{salesOrdersKPIs.totalValue.toLocaleString()}</span>
+                  <span className="font-medium text-slate-700">₹{salesOrdersKPIs.totalValue.toLocaleString("en-IN")}</span>
                 </div>
               </div>
             </div>
@@ -352,7 +290,7 @@ export default function Home() {
                 <div className="text-xs text-slate-500">
                   Total Value:{" "}
                   <span className="font-medium text-slate-700">
-                    ₹{purchaseOrdersKPIs.totalValue.toLocaleString()}
+                    ₹{purchaseOrdersKPIs.totalValue.toLocaleString("en-IN")}
                   </span>
                 </div>
               </div>
@@ -395,6 +333,7 @@ export default function Home() {
                       <th className="px-4 py-4 text-left text-sm font-semibold text-slate-600">Date</th>
                       <th className="px-4 py-4 text-left text-sm font-semibold text-slate-600">Type</th>
                       <th className="px-4 py-4 text-left text-sm font-semibold text-slate-600">Product</th>
+                      <th className="px-4 py-4 text-left text-sm font-semibold text-slate-600">Batch</th>
                       <th className="px-4 py-4 text-left text-sm font-semibold text-slate-600">Quantity</th>
                       <th className="px-4 py-4 text-left text-sm font-semibold text-slate-600">Remarks</th>
                     </tr>
@@ -402,23 +341,36 @@ export default function Home() {
                   <tbody className="divide-y divide-slate-100">
                     {recentMovements.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-slate-500 text-center">
+                        <td colSpan={6} className="px-4 py-8 text-slate-500 text-center">
                           No recent movements
                         </td>
                       </tr>
                     ) : (
-                      recentMovements.map((item, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50/50 transition-colors duration-200">
-                          <td className="px-4 py-4 text-slate-700">{item.date || "--"}</td>
+                      recentMovements.map((item) => (
+                        <tr key={item.id} className="hover:bg-slate-50/50 transition-colors duration-200">
+                          <td className="px-4 py-4 text-slate-700">
+                            {item.date ? new Date(item.date).toLocaleString() : "--"}
+                          </td>
                           <td className="px-4 py-4">
-                            <span className="px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
+                            <span
+                              className={`px-3 py-1 rounded-full text-xs font-medium ${
+                                item.transaction_type === "IN"
+                                  ? "bg-green-100 text-green-700"
+                                  : item.transaction_type === "OUT"
+                                    ? "bg-amber-100 text-amber-700"
+                                    : "bg-blue-100 text-blue-700"
+                              }`}
+                            >
                               {item.transaction_type || "--"}
                             </span>
                           </td>
                           <td className="px-4 py-4 text-slate-700 font-medium">
-                            {item.product_name || item.product || "--"}
+                            {item.product_name || item.batch?.product?.name || "--"}
                           </td>
-                          <td className="px-4 py-4 text-slate-700">{item.quantity || "--"}</td>
+                          <td className="px-4 py-4 text-slate-600 text-sm">
+                            {item.batch_number || item.batch?.batch_number || "--"}
+                          </td>
+                          <td className="px-4 py-4 text-slate-700">{item.quantity ?? "--"}</td>
                           <td className="px-4 py-4 text-slate-600 text-sm">{item.remarks || "--"}</td>
                         </tr>
                       ))
@@ -476,15 +428,11 @@ export default function Home() {
                         </td>
                       </tr>
                     ) : (
-                      salesOrders.map((order, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50/50 transition-colors duration-200">
+                      salesOrders.map((order) => (
+                        <tr key={order.id} className="hover:bg-slate-50/50 transition-colors duration-200">
                           <td className="px-4 py-4 text-slate-700">{order.order_date || "--"}</td>
                           <td className="px-4 py-4 text-slate-700 font-medium">
-                            {order.customer_name ||
-                              (order.customer && typeof order.customer === "object"
-                                ? order.customer.name
-                                : order.customer) ||
-                              "--"}
+                            {order.customer_name || order.customer?.name || "--"}
                           </td>
                           <td className="px-4 py-4">
                             <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700">
@@ -548,15 +496,11 @@ export default function Home() {
                         </td>
                       </tr>
                     ) : (
-                      purchaseOrders.map((order, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50/50 transition-colors duration-200">
+                      purchaseOrders.map((order) => (
+                        <tr key={order.id} className="hover:bg-slate-50/50 transition-colors duration-200">
                           <td className="px-4 py-4 text-slate-700">{order.order_date || "--"}</td>
                           <td className="px-4 py-4 text-slate-700 font-medium">
-                            {order.manufacturer_name ||
-                              (order.manufacturer && typeof order.manufacturer === "object"
-                                ? order.manufacturer.name
-                                : order.manufacturer) ||
-                              "--"}
+                            {order.manufacturer_name || order.manufacturer?.name || "--"}
                           </td>
                           <td className="px-4 py-4">
                             <span className="px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
@@ -575,15 +519,12 @@ export default function Home() {
         )}
       </div>
     </MainLayout>
-  )
+  );
 }
 
 export async function clientLoader() {
-  if (typeof window !== "undefined") {
-    const token = localStorage.getItem("access_token")
-    if (!token) {
-      return { redirect: "/login" }
-    }
+  if (!getAccessToken()) {
+    throw redirect("/login");
   }
-  return null
+  return null;
 }

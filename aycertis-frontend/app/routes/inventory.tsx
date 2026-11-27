@@ -1,179 +1,88 @@
-"use client"
-
-import Sidebar from "../components/Sidebar";
-import { useEffect, useState } from "react"
-import { useNavigate } from "react-router"
+import { useCallback, useEffect, useState } from "react";
 import MainLayout from "../components/MainLayout";
-import ProductInventoryDetailModal from "../components/ProductInventoryDetailModal"
-
-interface Product {
-  id: number
-  name: string
-  category: string
-  hsn_code: string
-  unit: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
-interface Manufacturer {
-  id: number
-  name: string
-}
+import ProductInventoryDetailModal from "../components/ProductInventoryDetailModal";
+import { useAuth } from "../context/AuthContext";
+import { apiFetch, getAccessToken, unwrapList, type Manufacturer, type Product } from "../lib/api";
 
 export default function Inventory() {
-  const navigate = useNavigate()
-  const [products, setProducts] = useState<Product[]>([])
-  const [manufacturers, setManufacturers] = useState<Manufacturer[]>([])
-  const [selectedManufacturer, setSelectedManufacturer] = useState<string>("")
-  const [dateFrom, setDateFrom] = useState("")
-  const [dateTo, setDateTo] = useState("")
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [showCreateModal, setShowCreateModal] = useState(false)
-  const [showEditModal, setShowEditModal] = useState(false)
-  const [editProduct, setEditProduct] = useState<Product | null>(null)
-  const [user, setUser] = useState<any>({})
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [loadingProfile, setLoadingProfile] = useState(true)
-  const [profileError, setProfileError] = useState("")
-  const [category, setCategory] = useState("")
-  const [isActive, setIsActive] = useState("")
+  const { user } = useAuth();
+  const [products, setProducts] = useState<Product[]>([]);
+  const [manufacturers, setManufacturers] = useState<Manufacturer[]>([]);
+  const [selectedManufacturer, setSelectedManufacturer] = useState<string>("");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editProduct, setEditProduct] = useState<Product | null>(null);
   const [form, setForm] = useState({
     name: "",
     category: "",
     hsn_code: "",
-    unit: "",
+    unit: "pcs",
     is_active: true,
-  })
-  const [formError, setFormError] = useState("")
-  const [formLoading, setFormLoading] = useState(false)
-  const [deletingId, setDeletingId] = useState<number | null>(null)
-  const [deleteProduct, setDeleteProduct] = useState<Product | null>(null)
-  const [deleteError, setDeleteError] = useState("")
-  const [search, setSearch] = useState("");
-  const [searchTimeout, setSearchTimeout] = useState<NodeJS.Timeout | null>(null);
-  const [detailModalOpen, setDetailModalOpen] = useState(false)
-  const [detailProductId, setDetailProductId] = useState<number | null>(null)
+  });
+  const [formError, setFormError] = useState("");
+  const [formLoading, setFormLoading] = useState(false);
+
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deleteProduct, setDeleteProduct] = useState<Product | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [detailProductId, setDetailProductId] = useState<number | null>(null);
+
+  const canManageInventory = user?.role === "admin" || user?.role === "inventory_manager";
+  const isAdmin = user?.role === "admin";
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token")
-    if (!token) {
-      navigate("/login", { replace: true })
-      return
-    }
-    setLoadingProfile(true)
-    setProfileError("")
-    fetch("/api/auth/profile/", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) {
-          throw new Error("Failed to fetch profile")
-        }
-        return res.json()
-      })
-      .then((data) => {
-        if (data) setUser(data)
-        setLoadingProfile(false)
-      })
-      .catch((err) => {
-        setProfileError("Could not load profile")
-        setLoadingProfile(false)
-      })
-  }, [navigate])
+    if (!getAccessToken()) return;
+    apiFetch<Manufacturer[] | { results: Manufacturer[] }>("/api/inventory/manufacturers/")
+      .then((data) => setManufacturers(unwrapList(data)))
+      .catch(() => setError("Could not load manufacturers"));
+  }, []);
 
-  useEffect(() => {
-    const token = localStorage.getItem("access_token")
-    if (!token) {
-      navigate("/login", { replace: true })
-      return
-    }
-    setLoading(true)
-    setError("")
-    // Fetch manufacturers for filter dropdown
-    fetch("/api/inventory/manufacturers/", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) throw new Error("Failed to fetch manufacturers")
-        return res.json()
-      })
-      .then((data) => {
-        if (data) setManufacturers(data)
-      })
-      .catch(() => setError("Could not load manufacturers"))
-  }, [navigate])
-
-  useEffect(() => {
-    fetchProducts()
-    // eslint-disable-next-line
-  }, [selectedManufacturer, dateFrom, dateTo])
-
-  function fetchProducts() {
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
+  const fetchProducts = useCallback(async (manufacturerId: string, searchTerm: string) => {
+    if (!getAccessToken()) return;
     setLoading(true);
     setError("");
-    let url;
-    if (selectedManufacturer) {
-      url = `/api/inventory/products/by-manufacturer/?manufacturer=${selectedManufacturer}`;
-    } else {
-      url = "/api/inventory/products/?";
-      if (category) url += `category=${encodeURIComponent(category)}&`;
-      if (isActive) url += `is_active=${isActive}&`;
+    try {
+      const url = manufacturerId
+        ? `/api/inventory/products/by-manufacturer/?manufacturer=${encodeURIComponent(manufacturerId)}`
+        : "/api/inventory/products/";
+      const data = await apiFetch<Product[] | { results: Product[] }>(url);
+      let list = unwrapList(data);
+      const term = searchTerm.trim().toLowerCase();
+      if (term) {
+        list = list.filter(
+          (p) =>
+            p.name.toLowerCase().includes(term) ||
+            (p.category && p.category.toLowerCase().includes(term)) ||
+            (p.hsn_code && p.hsn_code.toLowerCase().includes(term))
+        );
+      }
+      setProducts(list);
+    } catch (err: any) {
+      setError(err?.message || "Could not load products");
+    } finally {
+      setLoading(false);
     }
-    fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("refresh_token");
-          navigate("/login", { replace: true });
-          return null;
-        }
-        if (!res.ok) throw new Error("Failed to fetch products");
-        return res.json();
-      })
-      .then((data) => {
-        let products = Array.isArray(data) ? data : data.results || [];
-        if (search.trim()) {
-          const term = search.trim().toLowerCase();
-          products = products.filter(
-            (p: any) =>
-              p.name.toLowerCase().includes(term) ||
-              (p.category && p.category.toLowerCase().includes(term)) ||
-              (p.hsn_code && p.hsn_code.toLowerCase().includes(term))
-          );
-        }
-        setProducts(products);
-        setLoading(false);
-      })
-      .catch(() => {
-        setError("Could not load products");
-        setLoading(false);
-      });
-  }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchProducts(selectedManufacturer, search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [selectedManufacturer, search, fetchProducts]);
 
   function openCreateModal() {
-    setForm({ name: "", category: "", hsn_code: "", unit: "", is_active: true })
-    setFormError("")
-    setShowCreateModal(true)
+    setForm({ name: "", category: "", hsn_code: "", unit: "pcs", is_active: true });
+    setFormError("");
+    setShowCreateModal(true);
   }
+
   function openEditModal(product: Product) {
     setForm({
       name: product.name,
@@ -181,133 +90,78 @@ export default function Inventory() {
       hsn_code: product.hsn_code,
       unit: product.unit,
       is_active: product.is_active,
-    })
-    setEditProduct(product)
-    setFormError("")
-    setShowEditModal(true)
+    });
+    setEditProduct(product);
+    setFormError("");
+    setShowEditModal(true);
   }
+
   function handleFormChange(e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
     const { name, value, type } = e.target;
-    let fieldValue: string | boolean = value;
-    if (type === "checkbox" && e.target instanceof HTMLInputElement) {
-      fieldValue = e.target.checked;
-    }
+    const fieldValue = type === "checkbox" && e.target instanceof HTMLInputElement ? e.target.checked : value;
     setForm((prev) => ({ ...prev, [name]: fieldValue }));
   }
-  function handleCreateSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setFormLoading(true)
-    setFormError("")
-    const token = localStorage.getItem("access_token")
-    fetch("/api/inventory/products/", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(form),
-    })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) {
-          const data = await res.json()
-          throw new Error(data.detail || "Failed to create product")
-        }
-        return res.json()
-      })
-      .then(() => {
-        setShowCreateModal(false)
-        fetchProducts()
-      })
-      .catch((err) => setFormError(err.message))
-      .finally(() => setFormLoading(false))
+
+  async function handleCreateSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setFormLoading(true);
+    setFormError("");
+    try {
+      await apiFetch("/api/inventory/products/", { method: "POST", body: form });
+      setShowCreateModal(false);
+      fetchProducts(selectedManufacturer, search);
+    } catch (err: any) {
+      setFormError(err?.message || "Failed to create product");
+    } finally {
+      setFormLoading(false);
+    }
   }
-  function handleEditSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!editProduct) return
-    setFormLoading(true)
-    setFormError("")
-    const token = localStorage.getItem("access_token")
-    fetch(`/api/inventory/products/${editProduct.id}/`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(form),
-    })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) {
-          const data = await res.json()
-          throw new Error(data.detail || "Failed to update product")
-        }
-        return res.json()
-      })
-      .then(() => {
-        setShowEditModal(false)
-        setEditProduct(null)
-        fetchProducts()
-      })
-      .catch((err) => setFormError(err.message))
-      .finally(() => setFormLoading(false))
+
+  async function handleEditSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editProduct) return;
+    setFormLoading(true);
+    setFormError("");
+    try {
+      await apiFetch(`/api/inventory/products/${editProduct.id}/`, { method: "PATCH", body: form });
+      setShowEditModal(false);
+      setEditProduct(null);
+      fetchProducts(selectedManufacturer, search);
+    } catch (err: any) {
+      setFormError(err?.message || "Failed to update product");
+    } finally {
+      setFormLoading(false);
+    }
   }
+
   function handleDelete(product: Product) {
-    setDeleteProduct(product)
-    setDeleteError("")
+    setDeleteProduct(product);
+    setDeleteError("");
   }
-  function confirmDelete() {
-    if (!deleteProduct) return
-    setDeletingId(deleteProduct.id)
-    const token = localStorage.getItem("access_token")
-    fetch(`/api/inventory/products/${deleteProduct.id}/`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        setDeletingId(null)
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) {
-          let msg = "Failed to delete product"
-          try {
-            const data = await res.json()
-            msg = data.detail || msg
-          } catch {}
-          setDeleteError(msg)
-          return
-        }
-        setDeleteProduct(null)
-        fetchProducts()
-      })
-      .catch((err) => setDeleteError(err.message))
+
+  async function confirmDelete() {
+    if (!deleteProduct) return;
+    setDeletingId(deleteProduct.id);
+    setDeleteError("");
+    try {
+      await apiFetch(`/api/inventory/products/${deleteProduct.id}/`, { method: "DELETE" });
+      setDeleteProduct(null);
+      fetchProducts(selectedManufacturer, search);
+    } catch (err: any) {
+      setDeleteError(err?.message || "Failed to delete product");
+    } finally {
+      setDeletingId(null);
+    }
   }
-  function handleLogout() {
-    localStorage.removeItem("access_token")
-    localStorage.removeItem("refresh_token")
-    navigate("/login", { replace: true })
-  }
+
   function handleViewDetails(productId: number) {
-    setDetailProductId(productId)
-    setDetailModalOpen(true)
+    setDetailProductId(productId);
+    setDetailModalOpen(true);
   }
+
   function handleDetailModalClose() {
-    setDetailModalOpen(false)
-    setDetailProductId(null)
+    setDetailModalOpen(false);
+    setDetailProductId(null);
   }
 
   return (
@@ -326,13 +180,15 @@ export default function Inventory() {
             </h1>
             <p className="text-slate-600 mt-2">Manage your product inventory and stock levels</p>
           </div>
-          <button
-            onClick={openCreateModal}
-            className="px-8 py-3 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-xl shadow-lg hover:from-blue-600 hover:to-green-600 hover:shadow-xl transition-all duration-300 font-semibold flex items-center gap-2"
-          >
-            <span className="text-lg">+</span>
-            Add Product
-          </button>
+          {canManageInventory && (
+            <button
+              onClick={openCreateModal}
+              className="px-8 py-3 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-xl shadow-lg hover:from-blue-600 hover:to-green-600 hover:shadow-xl transition-all duration-300 font-semibold flex items-center gap-2"
+            >
+              <span className="text-lg">+</span>
+              Add Product
+            </button>
+          )}
         </div>
 
         {/* Filters Section */}
@@ -371,11 +227,7 @@ export default function Inventory() {
                 className="w-full px-4 py-3 border border-blue-200/50 rounded-xl bg-white/80 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
                 placeholder="Search by name, category, or HSN code..."
                 value={search}
-                onChange={e => {
-                  setSearch(e.target.value);
-                  if (searchTimeout) clearTimeout(searchTimeout);
-                  setSearchTimeout(setTimeout(fetchProducts, 300)); // debounce
-                }}
+                onChange={(e) => setSearch(e.target.value)}
               />
             </div>
           </div>
@@ -431,12 +283,14 @@ export default function Inventory() {
                           <span className="text-slate-400 text-xl">📦</span>
                         </div>
                         <span className="text-slate-500">No products found</span>
-                        <button
-                          onClick={openCreateModal}
-                          className="mt-2 px-4 py-2 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-lg text-sm hover:from-blue-600 hover:to-green-600 transition-all duration-300"
-                        >
-                          Add your first product
-                        </button>
+                        {canManageInventory && (
+                          <button
+                            onClick={openCreateModal}
+                            className="mt-2 px-4 py-2 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-lg text-sm hover:from-blue-600 hover:to-green-600 transition-all duration-300"
+                          >
+                            Add your first product
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -463,12 +317,12 @@ export default function Inventory() {
                       </td>
                       <td className="px-6 py-4">
                         <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full text-sm font-medium">
-                          {product.category}
+                          {product.category || "--"}
                         </span>
                       </td>
                       <td className="px-6 py-4">
                         <span className="font-mono text-slate-700 bg-slate-100 px-2 py-1 rounded text-sm">
-                          {product.hsn_code}
+                          {product.hsn_code || "--"}
                         </span>
                       </td>
                       <td className="px-6 py-4">
@@ -498,13 +352,15 @@ export default function Inventory() {
                           >
                             View
                           </button>
-                          <button
-                            className="px-3 py-1 bg-gradient-to-r from-green-100 to-green-200 text-green-700 rounded-md hover:from-green-200 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
-                            onClick={() => openEditModal(product)}
-                          >
-                            Edit
-                          </button>
-                          {user.role === "admin" && (
+                          {canManageInventory && (
+                            <button
+                              className="px-3 py-1 bg-gradient-to-r from-green-100 to-green-200 text-green-700 rounded-md hover:from-green-200 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
+                              onClick={() => openEditModal(product)}
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {isAdmin && (
                             <button
                               className="px-3 py-1 bg-gradient-to-r from-red-100 to-red-200 text-red-700 rounded-md hover:from-red-200 hover:to-red-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
                               onClick={() => handleDelete(product)}
@@ -537,7 +393,9 @@ export default function Inventory() {
               </div>
               <form onSubmit={handleCreateSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Product Name<span className="text-red-500">*</span></label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Product Name<span className="text-red-500">*</span>
+                  </label>
                   <input
                     type="text"
                     name="name"
@@ -578,7 +436,7 @@ export default function Inventory() {
                     value={form.unit}
                     onChange={handleFormChange}
                     className="w-full px-4 py-3 border border-blue-200/50 rounded-xl bg-white/80 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
-                    placeholder="e.g. box, bottle, jar"
+                    placeholder="e.g. box, bottle, strip"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -630,7 +488,9 @@ export default function Inventory() {
               </div>
               <form onSubmit={handleEditSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Product Name<span className="text-red-500">*</span></label>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Product Name<span className="text-red-500">*</span>
+                  </label>
                   <input
                     type="text"
                     name="name"
@@ -671,7 +531,7 @@ export default function Inventory() {
                     value={form.unit}
                     onChange={handleFormChange}
                     className="w-full px-4 py-3 border border-blue-200/50 rounded-xl bg-white/80 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent"
-                    placeholder="e.g. box, bottle, jar"
+                    placeholder="e.g. box, bottle, strip"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -708,6 +568,7 @@ export default function Inventory() {
           </div>
         )}
 
+        {/* Delete Modal */}
         {deleteProduct && (
           <div className="fixed inset-0 flex items-center justify-center bg-black/30 z-50">
             <div className="bg-white/90 backdrop-blur-sm rounded-2xl shadow-2xl border border-red-100/50 p-8 w-full max-w-md mx-4">
@@ -717,7 +578,10 @@ export default function Inventory() {
                 </div>
                 <div>
                   <h2 className="text-2xl font-bold text-slate-800">Delete Product</h2>
-                  <p className="text-slate-500 text-sm">Are you sure you want to delete <span className="font-semibold text-red-600">{deleteProduct.name}</span>?</p>
+                  <p className="text-slate-500 text-sm">
+                    Are you sure you want to delete{" "}
+                    <span className="font-semibold text-red-600">{deleteProduct.name}</span>?
+                  </p>
                 </div>
               </div>
               {deleteError && <div className="text-red-600 text-sm mb-4">{deleteError}</div>}
@@ -744,5 +608,5 @@ export default function Inventory() {
         )}
       </div>
     </MainLayout>
-  )
+  );
 }

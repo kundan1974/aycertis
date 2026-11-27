@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { redirect, useNavigate } from "react-router";
+import { useAuth } from "../context/AuthContext";
+import { apiFetch, getAccessToken, setTokens } from "../lib/api";
 import logo from "../media/logo_black.png";
 
 export default function Login() {
@@ -8,30 +10,24 @@ export default function Login() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { refreshProfile } = useAuth();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/login/", {
+      const data = await apiFetch<{ access: string; refresh: string }>("/api/auth/login/", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        skipAuth: true,
+        body: { username, password },
       });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.detail || "Invalid credentials");
-        setLoading(false);
-        return;
-      }
-      const data = await res.json();
-      localStorage.setItem("access_token", data.access);
-      localStorage.setItem("refresh_token", data.refresh);
-      setLoading(false);
-      navigate("/");
-    } catch (err) {
-      setError("Network error. Please try again.");
+      setTokens(data.access, data.refresh);
+      await refreshProfile();
+      navigate("/", { replace: true });
+    } catch (err: any) {
+      setError(err?.message || "Invalid credentials");
+    } finally {
       setLoading(false);
     }
   };
@@ -54,7 +50,7 @@ export default function Login() {
                 autoComplete="username"
                 required
                 value={username}
-                onChange={e => setUsername(e.target.value)}
+                onChange={(e) => setUsername(e.target.value)}
                 className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 dark:border-gray-700 placeholder-gray-500 dark:placeholder-gray-400 text-gray-900 dark:text-white bg-white dark:bg-gray-700 rounded-t-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
                 placeholder="Username"
               />
@@ -68,7 +64,7 @@ export default function Login() {
                 autoComplete="current-password"
                 required
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={(e) => setPassword(e.target.value)}
                 className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 dark:border-gray-700 placeholder-gray-500 dark:placeholder-gray-400 text-gray-900 dark:text-white bg-white dark:bg-gray-700 rounded-b-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
                 placeholder="Password"
               />
@@ -91,11 +87,8 @@ export default function Login() {
 }
 
 export async function clientLoader() {
-  if (typeof window !== "undefined") {
-    const token = localStorage.getItem("access_token");
-    if (token) {
-      return { redirect: "/" };
-    }
+  if (getAccessToken()) {
+    throw redirect("/");
   }
   return null;
-} 
+}

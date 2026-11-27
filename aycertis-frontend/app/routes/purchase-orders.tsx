@@ -1,212 +1,190 @@
-"use client"
-
-import { useEffect, useState } from "react"
-import { useNavigate } from "react-router"
-import PurchaseOrderFormModal from "../components/PurchaseOrderFormModal"
-import PurchaseOrderViewModal from "../components/PurchaseOrderViewModal"
-import PurchaseOrderReceiveModal from "../components/PurchaseOrderReceiveModal"
+import { useCallback, useEffect, useState } from "react";
+import MainLayout from "../components/MainLayout";
+import PurchaseOrderFormModal from "../components/PurchaseOrderFormModal";
+import PurchaseOrderReceiveModal from "../components/PurchaseOrderReceiveModal";
+import PurchaseOrderViewModal from "../components/PurchaseOrderViewModal";
+import { useAuth } from "../context/AuthContext";
+import { apiFetch, getAccessToken, unwrapList, type PurchaseOrder } from "../lib/api";
 
 export function PurchaseOrdersTab() {
-  const navigate = useNavigate()
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const canManagePO = user?.role === "admin" || user?.role === "inventory_manager";
+
   // Modal state
-  const [modalOpen, setModalOpen] = useState(false)
-  const [editOrder, setEditOrder] = useState<any>(null)
-  const [modalLoading, setModalLoading] = useState(false)
-  const [modalError, setModalError] = useState("")
-  const [viewModalOpen, setViewModalOpen] = useState(false)
-  const [viewOrder, setViewOrder] = useState<any>(null)
-  const [receiveModalOpen, setReceiveModalOpen] = useState(false)
-  const [receiveOrder, setReceiveOrder] = useState<any>(null)
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editOrder, setEditOrder] = useState<PurchaseOrder | null>(null);
+  const [modalLoading, setModalLoading] = useState(false);
+  const [modalError, setModalError] = useState("");
+  const [viewModalOpen, setViewModalOpen] = useState(false);
+  const [viewOrder, setViewOrder] = useState<PurchaseOrder | null>(null);
+  const [receiveModalOpen, setReceiveModalOpen] = useState(false);
+  const [receiveOrder, setReceiveOrder] = useState<PurchaseOrder | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseOrder | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   // Search/filter states
-  const [search, setSearch] = useState("")
-  const [status, setStatus] = useState("")
-  const [paymentStatus, setPaymentStatus] = useState("")
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState("");
 
   // Data states
-  const [orders, setOrders] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const [orders, setOrders] = useState<PurchaseOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // Fetch orders
-  useEffect(() => {
-    fetchOrders()
-    // eslint-disable-next-line
-  }, [navigate])
-
-  function fetchOrders() {
-    const token = localStorage.getItem("access_token")
-    if (!token) {
-      navigate("/login", { replace: true })
-      return
+  const fetchOrders = useCallback(async () => {
+    if (!getAccessToken()) return;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await apiFetch<PurchaseOrder[] | { results: PurchaseOrder[] }>(
+        "/api/inventory/purchase-orders/"
+      );
+      setOrders(unwrapList(data));
+    } catch (err: any) {
+      setError(err?.message || "Could not load purchase orders");
+    } finally {
+      setLoading(false);
     }
-    setLoading(true)
-    setError("")
-    fetch("/api/inventory/purchase-orders/", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (res.status === 401) {
-          localStorage.removeItem("access_token")
-          localStorage.removeItem("refresh_token")
-          navigate("/login", { replace: true })
-          return null
-        }
-        if (!res.ok) throw new Error("Failed to fetch purchase orders")
-        return res.json()
-      })
-      .then((data) => {
-        if (!data) return
-        const orders = Array.isArray(data) ? data : data.results || []
-        setOrders(orders)
-        setLoading(false)
-      })
-      .catch(() => {
-        setError("Could not load purchase orders")
-        setLoading(false)
-      })
+  }, []);
+
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
+  function handleAdd() {
+    setEditOrder(null);
+    setModalError("");
+    setModalOpen(true);
   }
 
-  // Add/Edit handlers
-  function handleAdd() {
-    setEditOrder(null)
-    setModalOpen(true)
+  function handleEdit(order: PurchaseOrder) {
+    setEditOrder(order);
+    setModalError("");
+    setModalOpen(true);
   }
-  function handleEdit(order: any) {
-    setEditOrder(order)
-    setModalOpen(true)
-  }
-  function handleView(orderSummary: any) {
+
+  async function handleView(orderSummary: PurchaseOrder) {
     setModalLoading(true);
     setModalError("");
     setViewOrder(null);
-    const token = localStorage.getItem("access_token");
-    fetch(`/api/inventory/purchase-orders/${orderSummary.id}/`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Failed to fetch order details");
-        return res.json();
-      })
-      .then((data) => {
-        setViewOrder(data);
-        setModalLoading(false);
-        setViewModalOpen(true);
-      })
-      .catch(() => {
-        setModalError("Could not load order details");
-        setModalLoading(false);
-        setViewModalOpen(true);
-      });
-  }
-  function handleModalClose() {
-    setModalOpen(false)
-    setEditOrder(null)
-  }
-  function handleViewModalClose() {
-    setViewModalOpen(false)
-    setViewOrder(null)
-  }
-  function handleReceive(order: any) {
-    setReceiveOrder(order)
-    setReceiveModalOpen(true)
-  }
-  function handleReceiveModalClose() {
-    setReceiveModalOpen(false)
-    setReceiveOrder(null)
-  }
-  async function handleModalSubmit(data: any) {
-    setModalLoading(true)
-    setModalError("")
-    const token = localStorage.getItem("access_token")
-    if (!token) {
-      navigate("/login", { replace: true })
-      return
-    }
+    setViewModalOpen(true);
     try {
-      let res
-      if (editOrder) {
-        // Update
-        res = await fetch(`/api/inventory/purchase-orders/${editOrder.id}/`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(data),
-        })
-      } else {
-        // Create
-        res = await fetch("/api/inventory/purchase-orders/", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(data),
-        })
-      }
-      if (res.status === 401) {
-        localStorage.removeItem("access_token")
-        localStorage.removeItem("refresh_token")
-        navigate("/login", { replace: true })
-        return
-      }
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err.detail || err.message || "Failed to save purchase order")
-      }
-      setModalLoading(false)
-      handleModalClose()
-      fetchOrders()
+      const detail = await apiFetch<PurchaseOrder>(`/api/inventory/purchase-orders/${orderSummary.id}/`);
+      setViewOrder(detail);
     } catch (err: any) {
-      setModalError(err.message || "Could not save purchase order")
-      setModalLoading(false)
+      setModalError(err?.message || "Could not load order details");
+    } finally {
+      setModalLoading(false);
+    }
+  }
+
+  function handleModalClose() {
+    setModalOpen(false);
+    setEditOrder(null);
+    setModalError("");
+  }
+
+  function handleViewModalClose() {
+    setViewModalOpen(false);
+    setViewOrder(null);
+    setModalError("");
+  }
+
+  function handleReceive(order: PurchaseOrder) {
+    setReceiveOrder(order);
+    setReceiveModalOpen(true);
+  }
+
+  function handleReceiveModalClose() {
+    setReceiveModalOpen(false);
+    setReceiveOrder(null);
+  }
+
+  async function handleModalSubmit(payload: any) {
+    setModalLoading(true);
+    setModalError("");
+    try {
+      if (editOrder) {
+        await apiFetch(`/api/inventory/purchase-orders/${editOrder.id}/`, {
+          method: "PUT",
+          body: payload,
+        });
+      } else {
+        await apiFetch("/api/inventory/purchase-orders/", {
+          method: "POST",
+          body: payload,
+        });
+      }
+      handleModalClose();
+      fetchOrders();
+    } catch (err: any) {
+      setModalError(err?.message || "Could not save purchase order");
+    } finally {
+      setModalLoading(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await apiFetch(`/api/inventory/purchase-orders/${deleteTarget.id}/`, {
+        method: "DELETE",
+      });
+      setDeleteTarget(null);
+      fetchOrders();
+    } catch (err: any) {
+      setDeleteError(err?.message || "Failed to delete purchase order");
+    } finally {
+      setDeleting(false);
     }
   }
 
   // Filtered orders
   const filteredOrders = orders.filter((order) => {
-    const manufacturerText =
-      order.manufacturer_name ||
-      (order.manufacturer && typeof order.manufacturer === "object" && order.manufacturer.name) ||
-      (order.manufacturer && typeof order.manufacturer === "string" ? order.manufacturer : "")
+    const manufacturerText = order.manufacturer_name || order.manufacturer?.name || "";
     const matchesSearch =
       !search ||
-      (manufacturerText && manufacturerText.toLowerCase().includes(search.toLowerCase())) ||
-      (order.id && order.id.toString().includes(search))
-    const matchesStatus = !status || order.status === status
-    const matchesPayment = !paymentStatus || order.payment_status === paymentStatus
-    return matchesSearch && matchesStatus && matchesPayment
-  })
+      manufacturerText.toLowerCase().includes(search.toLowerCase()) ||
+      order.id.toString().includes(search);
+    const matchesStatus = !status || order.status === status;
+    const matchesPayment = !paymentStatus || order.payment_status === paymentStatus;
+    return matchesSearch && matchesStatus && matchesPayment;
+  });
 
-  // Badge color helpers
-  const statusBadge = (status: string) => {
-    switch (status) {
+  const statusBadge = (s: string) => {
+    switch (s) {
       case "pending":
-        return "bg-blue-100 text-blue-700"
+        return "bg-blue-100 text-blue-700";
       case "received":
-        return "bg-green-100 text-green-700"
+        return "bg-green-100 text-green-700";
       case "paid":
-        return "bg-emerald-100 text-emerald-700"
+        return "bg-emerald-100 text-emerald-700";
       case "cancelled":
-        return "bg-red-100 text-red-700"
+        return "bg-red-100 text-red-700";
       default:
-        return "bg-slate-100 text-slate-700"
+        return "bg-slate-100 text-slate-700";
     }
-  }
-  const paymentBadge = (status: string) => {
-    switch (status) {
+  };
+
+  const paymentBadge = (s: string) => {
+    switch (s) {
       case "pending":
-        return "bg-green-100 text-green-700"
+        return "bg-amber-100 text-amber-700";
       case "partial":
-        return "bg-amber-100 text-amber-700"
+        return "bg-blue-100 text-blue-700";
       case "paid":
-        return "bg-emerald-100 text-emerald-700"
+        return "bg-emerald-100 text-emerald-700";
+      case "overdue":
+        return "bg-red-100 text-red-700";
       default:
-        return "bg-slate-100 text-slate-700"
+        return "bg-slate-100 text-slate-700";
     }
-  }
+  };
 
   return (
     <div className="max-w-7xl mx-auto">
@@ -231,6 +209,41 @@ export function PurchaseOrdersTab() {
         purchaseOrder={receiveOrder}
         onSuccess={fetchOrders}
       />
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 flex items-center justify-center bg-black/30 backdrop-blur-sm z-50">
+          <div className="bg-white rounded-2xl shadow-2xl border border-red-100/50 p-8 w-full max-w-md mx-4">
+            <h2 className="text-2xl font-bold text-slate-800 mb-2">Delete Purchase Order</h2>
+            <p className="text-slate-600 text-sm mb-4">
+              Are you sure you want to delete <span className="font-semibold text-red-600">PO#{deleteTarget.id}</span>?
+            </p>
+            {deleteError && <div className="text-red-600 text-sm mb-4">{deleteError}</div>}
+            <div className="flex gap-3 mt-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError("");
+                }}
+                disabled={deleting}
+                className="flex-1 px-4 py-2.5 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDelete}
+                disabled={deleting}
+                className="flex-1 px-4 py-2.5 bg-red-600 text-white rounded-xl hover:bg-red-700 font-medium"
+              >
+                {deleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10">
         <div>
@@ -239,13 +252,15 @@ export function PurchaseOrdersTab() {
           </h1>
           <p className="text-slate-600 mt-2">View, create, and manage purchase orders placed to manufacturers</p>
         </div>
-        <button
-          className="px-8 py-3 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-xl shadow-lg hover:from-blue-600 hover:to-green-600 hover:shadow-xl transition-all duration-300 font-semibold flex items-center gap-2"
-          onClick={handleAdd}
-        >
-          <span className="text-lg">+</span>
-          Add Purchase Order
-        </button>
+        {canManagePO && (
+          <button
+            className="px-8 py-3 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-xl shadow-lg hover:from-blue-600 hover:to-green-600 hover:shadow-xl transition-all duration-300 font-semibold flex items-center gap-2"
+            onClick={handleAdd}
+          >
+            <span className="text-lg">+</span>
+            Add Purchase Order
+          </button>
+        )}
       </div>
 
       {/* Filters Section */}
@@ -280,13 +295,7 @@ export function PurchaseOrdersTab() {
                 <option value="cancelled">Cancelled</option>
               </select>
               <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
-                <svg
-                  className="w-5 h-5 text-blue-400"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                >
+                <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
               </span>
@@ -304,15 +313,10 @@ export function PurchaseOrdersTab() {
                 <option value="pending">Pending</option>
                 <option value="partial">Partial</option>
                 <option value="paid">Paid</option>
+                <option value="overdue">Overdue</option>
               </select>
               <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
-                <svg
-                  className="w-5 h-5 text-blue-400"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                >
+                <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
               </span>
@@ -334,30 +338,14 @@ export function PurchaseOrdersTab() {
           <table className="min-w-full">
             <thead>
               <tr className="bg-gradient-to-r from-slate-50/80 to-blue-50/80">
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Order #
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Date
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Manufacturer
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Payment Status
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Total Amount
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Due Date
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                  Actions
-                </th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Order #</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Date</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Manufacturer</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Status</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Payment Status</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Total Amount</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Due Date</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100/50">
@@ -389,9 +377,14 @@ export function PurchaseOrdersTab() {
                         <span className="text-slate-400 text-lg">📋</span>
                       </div>
                       <span className="text-slate-500 text-sm">No purchase orders found</span>
-                      <button className="mt-2 px-3 py-1 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-md text-xs hover:from-blue-600 hover:to-green-600 transition-all duration-300">
-                        Create your first order
-                      </button>
+                      {canManagePO && (
+                        <button
+                          onClick={handleAdd}
+                          className="mt-2 px-3 py-1 bg-gradient-to-r from-blue-500 to-green-500 text-white rounded-md text-xs hover:from-blue-600 hover:to-green-600 transition-all duration-300"
+                        >
+                          Create your first order
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -421,23 +414,11 @@ export function PurchaseOrdersTab() {
                       <div className="flex items-center gap-2">
                         <div className="w-7 h-7 bg-gradient-to-br from-green-100 to-blue-100 rounded-lg flex items-center justify-center">
                           <span className="text-green-600 font-semibold text-xs">
-                            {(
-                              order.manufacturer_name ||
-                              (order.manufacturer && typeof order.manufacturer === "object"
-                                ? order.manufacturer.name
-                                : order.manufacturer) ||
-                              "M"
-                            )
-                              .charAt(0)
-                              .toUpperCase()}
+                            {(order.manufacturer_name || order.manufacturer?.name || "M").charAt(0).toUpperCase()}
                           </span>
                         </div>
                         <span className="text-slate-700 font-medium text-sm">
-                          {order.manufacturer_name ||
-                            (order.manufacturer && typeof order.manufacturer === "object"
-                              ? order.manufacturer.name
-                              : order.manufacturer) ||
-                            "--"}
+                          {order.manufacturer_name || order.manufacturer?.name || "--"}
                         </span>
                       </div>
                     </td>
@@ -447,9 +428,7 @@ export function PurchaseOrdersTab() {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`px-2 py-1 rounded-full text-xs font-medium ${paymentBadge(order.payment_status)}`}
-                      >
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${paymentBadge(order.payment_status)}`}>
                         {order.payment_status || "--"}
                       </span>
                     </td>
@@ -467,18 +446,31 @@ export function PurchaseOrdersTab() {
                         >
                           View
                         </button>
-                        <button
-                          className="px-3 py-1 bg-gradient-to-r from-green-100 to-green-200 text-green-700 rounded-md hover:from-green-200 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
-                          onClick={() => handleEdit(order)}
-                        >
-                          Edit
-                        </button>
-                        {order.status === "pending" && (
+                        {canManagePO && (
+                          <button
+                            className="px-3 py-1 bg-gradient-to-r from-green-100 to-green-200 text-green-700 rounded-md hover:from-green-200 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
+                            onClick={() => handleEdit(order)}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {canManagePO && order.status === "pending" && (
                           <button
                             className="px-3 py-1 bg-gradient-to-r from-blue-200 to-green-200 text-green-800 rounded-md hover:from-blue-300 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
                             onClick={() => handleReceive(order)}
                           >
                             Receive
+                          </button>
+                        )}
+                        {isAdmin && order.status !== "received" && (
+                          <button
+                            className="px-3 py-1 bg-gradient-to-r from-red-100 to-red-200 text-red-700 rounded-md hover:from-red-200 hover:to-red-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"
+                            onClick={() => {
+                              setDeleteTarget(order);
+                              setDeleteError("");
+                            }}
+                          >
+                            Delete
                           </button>
                         )}
                       </div>
@@ -491,5 +483,13 @@ export function PurchaseOrdersTab() {
         </div>
       </div>
     </div>
-  )
+  );
+}
+
+export default function PurchaseOrdersPage() {
+  return (
+    <MainLayout active="orders">
+      <PurchaseOrdersTab />
+    </MainLayout>
+  );
 }
