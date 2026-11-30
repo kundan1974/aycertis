@@ -7,9 +7,62 @@
 
 html,
 body {
-  @apply bg-white dark:bg-gray-950;
+  color-scheme: light;
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
 
-  @media (prefers-color-scheme: dark) {
-    color-scheme: dark;
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    @apply bg-white text-slate-900 border-slate-300 placeholder:text-slate-400;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+  select:focus,
+  textarea:focus {
+    @apply outline-none ring-2 ring-blue-400 border-blue-400;
+  }
+
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    @apply bg-slate-100 text-slate-500 cursor-not-allowed;
+  }
+
+  option {
+    @apply bg-white text-slate-900;
+  }
+
+  label {
+    @apply text-slate-700;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    @apply accent-blue-600;
+  }
+}
+
+/* ponytail: @media print handles PDF export with zero dependencies -> add server-side PDF rendering only if automated email/WhatsApp attachments are needed */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .printable-document,
+  .printable-document * {
+    visibility: visible;
+  }
+  .printable-document {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 16px !important;
+    background: white !important;
   }
 }

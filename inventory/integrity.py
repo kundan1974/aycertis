@@ -1,5 +1,5 @@
 """
-Database integrity audit helpers for Aycertis inventory, orders, and ledger records.
+Database integrity audit helpers for Aycertis inventory, orders, billing, and ledger records.
 Used both by `manage.py seed_demo_data` and automated regression tests.
 """
 
@@ -7,6 +7,8 @@ from decimal import Decimal
 
 from django.db.models import Sum
 
+from billing.models import Invoice
+from hr.models import Payslip
 from .models import (
     Batch,
     InventoryTransaction,
@@ -78,6 +80,56 @@ def check_data_integrity() -> list[str]:
             errors.append(
                 f"SaleOrderItem {soi.id} (SO-{soi.sale_order_id}) product mismatch: "
                 f"item.product_id={soi.product_id} != batch.product_id={soi.batch.product_id}"
+            )
+
+    # 4. Billing: Invoice totals & PaymentReceipt reconciliation
+    for inv in Invoice.objects.prefetch_related('items', 'receipts').all():
+        items_total = sum((i.line_total for i in inv.items.all()), Decimal('0.00')).quantize(Decimal('0.01'))
+        if inv.items.exists() and inv.total_amount != items_total:
+            errors.append(
+                f"Invoice {inv.invoice_number} total mismatch: stored={inv.total_amount}, items_sum={items_total}"
+            )
+        receipts_total = sum((r.amount for r in inv.receipts.all()), Decimal('0.00')).quantize(Decimal('0.01'))
+        if inv.amount_paid != receipts_total:
+            errors.append(
+                f"Invoice {inv.invoice_number} amount_paid mismatch: stored={inv.amount_paid}, receipts_sum={receipts_total}"
+            )
+        if inv.amount_paid > inv.total_amount:
+            errors.append(
+                f"Invoice {inv.invoice_number} overpaid: amount_paid={inv.amount_paid} > total_amount={inv.total_amount}"
+            )
+
+    # 5. HR Payroll: Payslip arithmetic reconciliation
+    for slip in Payslip.objects.all():
+        expected_gross = (
+            slip.basic_salary
+            + slip.hra
+            + slip.da_allowance
+            + slip.conveyance_allowance
+            + slip.special_allowance
+            + slip.incentive_bonus
+            + slip.expense_reimbursement
+        ).quantize(Decimal('0.01'))
+        if slip.gross_earnings != expected_gross:
+            errors.append(
+                f"Payslip {slip.payslip_number} gross_earnings mismatch: stored={slip.gross_earnings}, expected={expected_gross}"
+            )
+        expected_ded = (
+            slip.pf_deduction
+            + slip.esi_deduction
+            + slip.professional_tax
+            + slip.tds_deduction
+            + slip.lop_deduction
+            + slip.other_deductions
+        ).quantize(Decimal('0.01'))
+        if slip.total_deductions != expected_ded:
+            errors.append(
+                f"Payslip {slip.payslip_number} total_deductions mismatch: stored={slip.total_deductions}, expected={expected_ded}"
+            )
+        expected_net = max(Decimal('0.00'), (slip.gross_earnings - slip.total_deductions).quantize(Decimal('0.01')))
+        if slip.net_salary != expected_net:
+            errors.append(
+                f"Payslip {slip.payslip_number} net_salary mismatch: stored={slip.net_salary}, expected={expected_net}"
             )
 
     return errors

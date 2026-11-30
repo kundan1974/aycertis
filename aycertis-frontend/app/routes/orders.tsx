@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
 import MainLayout from "../components/MainLayout";
 import SalesOrderFormModal from "../components/SalesOrderFormModal";
 import SalesOrderViewModal from "../components/SalesOrderViewModal";
+import { ConfirmDialog, StatusBadge } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { apiFetch, getAccessToken, unwrapList, type SaleOrder } from "../lib/api";
 import { PurchaseOrdersTab } from "./purchase-orders";
@@ -32,6 +34,8 @@ function SalesOrdersTab() {
   const [deleteTarget, setDeleteTarget] = useState<SaleOrder | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [invoicingId, setInvoicingId] = useState<number | null>(null);
+  const [invoiceBanner, setInvoiceBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const fetchOrders = useCallback(async () => {
     if (!getAccessToken()) return;
@@ -103,6 +107,29 @@ function SalesOrdersTab() {
     }
   }
 
+  async function handleQuickGenerateInvoice(order: SaleOrder) {
+    setInvoicingId(order.id);
+    setInvoiceBanner(null);
+    try {
+      const inv = await apiFetch<{ invoice_number: string }>("/api/billing/invoices/", {
+        method: "POST",
+        body: { sale_order_id: order.id },
+      });
+      setInvoiceBanner({
+        type: "ok",
+        text: `Generated GST Tax Invoice ${inv.invoice_number} for SO#${order.id}. View or print it in Billing & GST.`,
+      });
+      fetchOrders();
+    } catch (err: any) {
+      setInvoiceBanner({
+        type: "err",
+        text: err?.message || "Failed to generate invoice",
+      });
+    } finally {
+      setInvoicingId(null);
+    }
+  }
+
   // Filtered orders
   const filteredOrders = orders.filter((order) => {
     const customerText = order.customer_name || order.customer?.name || "";
@@ -115,71 +142,47 @@ function SalesOrdersTab() {
     return matchesSearch && matchesStatus && matchesPayment;
   });
 
-  const statusBadge = (s: string) => {
-    switch (s) {
-      case "pending":
-        return "bg-blue-100 text-blue-700";
-      case "dispatched":
-        return "bg-green-100 text-green-700";
-      case "paid":
-        return "bg-emerald-100 text-emerald-700";
-      case "cancelled":
-        return "bg-red-100 text-red-700";
-      default:
-        return "bg-slate-100 text-slate-700";
-    }
-  };
-
-  const paymentBadge = (s: string) => {
-    switch (s) {
-      case "pending":
-        return "bg-amber-100 text-amber-700";
-      case "partial":
-        return "bg-blue-100 text-blue-700";
-      case "paid":
-        return "bg-emerald-100 text-emerald-700";
-      default:
-        return "bg-slate-100 text-slate-700";
-    }
-  };
-
   return (
     <div className="max-w-7xl mx-auto">
-      {/* Delete Confirmation Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/30 backdrop-blur-sm z-50">
-          <div className="bg-white rounded-2xl shadow-2xl border border-red-100/50 p-8 w-full max-w-md mx-4">
-            <h2 className="text-2xl font-bold text-slate-800 mb-2">Delete Sales Order</h2>
-            <p className="text-slate-600 text-sm mb-4">
-              Delete <span className="font-semibold text-red-600">SO#{deleteTarget.id}</span>? Any deducted batch stock will be automatically restored.
-            </p>
-            {deleteError && <div className="text-red-600 text-sm mb-4">{deleteError}</div>}
-            <div className="flex gap-3 mt-6">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteTarget(null);
-                  setDeleteError("");
-                }}
-                disabled={deleting}
-                className="flex-1 px-4 py-2.5 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                disabled={deleting}
-                className="flex-1 px-4 py-2.5 bg-red-600 text-white rounded-xl hover:bg-red-700 font-medium"
-              >
-                {deleting ? "Deleting..." : "Delete"}
-              </button>
-            </div>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete Sales Order"
+        message={
+          <>
+            Delete <span className="font-semibold text-red-600">SO#{deleteTarget?.id}</span>? Any deducted batch stock will be automatically restored.
+          </>
+        }
+        loading={deleting}
+        error={deleteError}
+        onCancel={() => {
+          setDeleteTarget(null);
+          setDeleteError("");
+        }}
+        onConfirm={confirmDelete}
+      />
+
+      {/* Header Section */}
+      {invoiceBanner && (
+        <div
+          className={`mb-6 p-4 rounded-xl border text-sm font-medium flex justify-between items-center ${
+            invoiceBanner.type === "ok"
+              ? "bg-green-50 border-green-200 text-green-800"
+              : "bg-red-50 border-red-200 text-red-700"
+          }`}
+        >
+          <span>{invoiceBanner.text}</span>
+          <div className="flex items-center gap-3">
+            {invoiceBanner.type === "ok" && (
+              <Link to="/billing" className="underline font-semibold">
+                Open Billing
+              </Link>
+            )}
+            <button onClick={() => setInvoiceBanner(null)} className="text-lg leading-none">
+              ×
+            </button>
           </div>
         </div>
       )}
-
-      {/* Header Section */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10">
         <div>
           <h1 className="text-4xl font-bold bg-gradient-to-r from-slate-800 to-blue-700 bg-clip-text text-transparent">
@@ -357,14 +360,10 @@ function SalesOrdersTab() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusBadge(order.status)}`}>
-                        {order.status || "--"}
-                      </span>
+                      <StatusBadge status={order.status} />
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${paymentBadge(order.payment_status)}`}>
-                        {order.payment_status || "--"}
-                      </span>
+                      <StatusBadge status={order.payment_status} />
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-slate-700 font-semibold text-sm">₹{order.total_amount || "--"}</span>
@@ -383,6 +382,26 @@ function SalesOrdersTab() {
                         >
                           View
                         </button>
+                        {order.invoice_number ? (
+                          <Link
+                            to="/billing"
+                            className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-md hover:bg-emerald-200 text-xs font-mono font-semibold"
+                            title="View GST Invoice in Billing"
+                          >
+                            {order.invoice_number}
+                          </Link>
+                        ) : (
+                          canManageSales &&
+                          order.status !== "cancelled" && (
+                            <button
+                              className="px-3 py-1 bg-indigo-100 text-indigo-700 rounded-md hover:bg-indigo-200 text-xs font-semibold disabled:opacity-50"
+                              onClick={() => handleQuickGenerateInvoice(order)}
+                              disabled={invoicingId === order.id}
+                            >
+                              {invoicingId === order.id ? "Billing..." : "Invoice"}
+                            </button>
+                          )
+                        )}
                         {canManageSales && order.status !== "cancelled" && (
                           <button
                             className="px-3 py-1 bg-gradient-to-r from-green-100 to-green-200 text-green-700 rounded-md hover:from-green-200 hover:to-green-300 transition-all duration-300 text-xs font-semibold shadow-sm hover:shadow-md"

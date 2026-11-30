@@ -63,6 +63,8 @@ class BatchSerializer(serializers.ModelSerializer):
             'quantity',
             'purchase_order_item',
             'status',
+            'qc_status',
+            'coa_reference',
             'is_expired',
             'created_at',
             'updated_at',
@@ -146,6 +148,10 @@ class ReceiveBatchInputSerializer(serializers.Serializer):
     manufacture_date = serializers.DateField()
     expiry_date = serializers.DateField()
     quantity = serializers.IntegerField(min_value=1)
+    coa_reference = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    qc_status = serializers.ChoiceField(
+        choices=['approved', 'quarantined', 'recalled'], required=False, default='approved'
+    )
 
 
 class ReceiveItemInputSerializer(serializers.Serializer):
@@ -207,6 +213,20 @@ class SaleOrderSerializer(serializers.ModelSerializer):
     )
     customer_name = serializers.CharField(source='customer.name', read_only=True)
     total_amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, default=0)
+    invoice_id = serializers.SerializerMethodField(read_only=True)
+    invoice_number = serializers.SerializerMethodField(read_only=True)
+
+    def get_invoice_id(self, obj):
+        try:
+            return obj.invoice.id
+        except Exception:
+            return None
+
+    def get_invoice_number(self, obj):
+        try:
+            return obj.invoice.invoice_number
+        except Exception:
+            return None
 
     class Meta:
         model = SaleOrder
@@ -220,7 +240,11 @@ class SaleOrderSerializer(serializers.ModelSerializer):
             'status',
             'payment_due_date',
             'payment_status',
+            'prescribing_doctor',
+            'prescription_reference',
             'remarks',
+            'invoice_id',
+            'invoice_number',
             'created_by',
             'created_at',
             'updated_at',

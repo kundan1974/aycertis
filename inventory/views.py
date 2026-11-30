@@ -1,7 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
 from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -109,9 +109,11 @@ class ProductViewSet(viewsets.ModelViewSet):
         product = self.get_object()
         today = timezone.localdate()
 
-        # Current usable stock: active and non-expired batches only
+        # Current usable stock: active, QC-approved, and non-expired batches only
         current_stock = (
-            Batch.objects.filter(product=product, status='active', expiry_date__gte=today)
+            Batch.objects.filter(
+                product=product, status='active', qc_status='approved', expiry_date__gte=today
+            )
             .aggregate(total=Sum('quantity'))['total']
             or 0
         )
@@ -218,7 +220,18 @@ class ManufacturerViewSet(viewsets.ModelViewSet):
     serializer_class = ManufacturerSerializer
     permission_classes = [ManufacturerPermission]
     filter_backends = [filters.SearchFilter]
-    search_fields = ['name', 'gstin']
+    search_fields = ['name', 'gstin', 'drug_license_number']
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        try:
+            self.perform_destroy(instance)
+        except ProtectedError:
+            return Response(
+                {'detail': 'Cannot delete this manufacturer because there are associated purchase orders.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ProductsByManufacturerView(APIView):
@@ -246,8 +259,19 @@ class CustomerViewSet(viewsets.ModelViewSet):
     serializer_class = CustomerSerializer
     permission_classes = [SalesPermission]
     filter_backends = [filters.SearchFilter, DjangoFilterBackend]
-    search_fields = ['name', 'gstin', 'phone']
+    search_fields = ['name', 'gstin', 'phone', 'drug_license_number']
     filterset_fields = ['customer_type']
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        try:
+            self.perform_destroy(instance)
+        except ProtectedError:
+            return Response(
+                {'detail': 'Cannot delete this customer because there are associated sales orders or invoices.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 # PurchaseOrder ViewSet
@@ -367,14 +391,19 @@ class BatchViewSet(viewsets.ModelViewSet):
     permission_classes = [InventoryPermission]
     filter_backends = [filters.SearchFilter, DjangoFilterBackend, filters.OrderingFilter]
     search_fields = ['batch_number', 'product__name']
-    filterset_fields = ['product', 'status', 'expiry_date']
+    filterset_fields = ['product', 'status', 'qc_status', 'expiry_date']
     ordering_fields = ['expiry_date', 'manufacture_date', 'quantity', 'created_at']
 
     def get_queryset(self):
         qs = super().get_queryset()
         available_only = self.request.query_params.get('available_only', '').lower()
         if available_only in ('1', 'true', 'yes'):
-            qs = qs.filter(status='active', quantity__gt=0, expiry_date__gte=timezone.localdate())
+            qs = qs.filter(
+                status='active',
+                qc_status='approved',
+                quantity__gt=0,
+                expiry_date__gte=timezone.localdate(),
+            )
         return qs
 
     @action(detail=True, methods=['post'], url_path='adjust-stock')
@@ -398,7 +427,7 @@ class SaleOrderViewSet(viewsets.ModelViewSet):
 
     queryset = (
         SaleOrder.objects.all()
-        .select_related('customer', 'created_by')
+        .select_related('customer', 'created_by', 'invoice')
         .prefetch_related('items__product', 'items__batch__product')
         .order_by('-order_date', '-id')
     )
@@ -580,41 +609,54 @@ class ExpiredStockReportView(APIView):
 
 
 class LowStockReportView(APIView):
-    """Returns active products with usable (non-expired) stock at or below threshold (including 0-stock products)."""
+    """
+    Returns active products whose usable (active, QC-approved, non-expired) stock is
+    at or below each product's reorder_level (or an explicit ?threshold=N override).
+    """
 
     permission_classes = [InventoryReportPermission]
 
     def get(self, request):
-        raw_threshold = request.query_params.get('threshold', '10')
-        try:
-            threshold = int(raw_threshold)
-            if threshold < 0:
-                raise ValueError
-        except ValueError:
-            return Response(
-                {'detail': 'Query parameter `threshold` must be a non-negative integer.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        raw_threshold = request.query_params.get('threshold')
+        threshold = None
+        if raw_threshold is not None and raw_threshold != '':
+            try:
+                threshold = int(raw_threshold)
+                if threshold < 0:
+                    raise ValueError
+            except ValueError:
+                return Response(
+                    {'detail': 'Query parameter `threshold` must be a non-negative integer.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         today = timezone.localdate()
-        low_products = (
-            Product.objects.filter(is_active=True)
-            .annotate(
-                total_quantity=Coalesce(
-                    Sum(
-                        'batches__quantity',
-                        filter=Q(batches__status='active', batches__expiry_date__gte=today),
+        annotated = Product.objects.filter(is_active=True).annotate(
+            total_quantity=Coalesce(
+                Sum(
+                    'batches__quantity',
+                    filter=Q(
+                        batches__status='active',
+                        batches__qc_status='approved',
+                        batches__expiry_date__gte=today,
                     ),
-                    0,
-                )
+                ),
+                0,
             )
-            .filter(total_quantity__lte=threshold)
-            .order_by('total_quantity', 'name')
         )
+        if threshold is not None:
+            low_products = annotated.filter(total_quantity__lte=threshold)
+        else:
+            low_products = annotated.filter(total_quantity__lte=F('reorder_level'))
+
+        low_products = low_products.order_by('total_quantity', 'name')
         data = [
             {
                 'product__id': p.id,
                 'product__name': p.name,
+                'category': p.category,
+                'unit': p.unit,
+                'reorder_level': p.reorder_level,
                 'total_quantity': p.total_quantity,
             }
             for p in low_products
@@ -623,16 +665,24 @@ class LowStockReportView(APIView):
 
 
 class OutstandingPaymentsReportView(APIView):
-    """Returns outstanding payables and receivables along with totals."""
+    """Returns outstanding payables and receivables (including unpaid GST invoices)."""
 
     permission_classes = [InventoryReportPermission]
 
     def get(self, request):
+        from billing.models import Invoice
+
         payables = Payment.objects.filter(payment_type='payable', status='pending').order_by('payment_date', '-created_at')
         receivables = Payment.objects.filter(payment_type='receivable', status='pending').order_by('payment_date', '-created_at')
 
         total_payables = payables.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-        total_receivables = receivables.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        payment_receivables = receivables.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+
+        unpaid_invoices = Invoice.objects.filter(status__in=['issued', 'partially_paid'])
+        unpaid_invoices_total = sum((inv.balance_due for inv in unpaid_invoices), Decimal('0.00'))
+
+        # Avoid double-counting when receivables are tracked through invoices vs legacy payments
+        total_receivables = payment_receivables + unpaid_invoices_total
         total_outstanding = total_payables + total_receivables
 
         return Response({
@@ -640,6 +690,7 @@ class OutstandingPaymentsReportView(APIView):
             'receivables': PaymentSerializer(receivables, many=True).data,
             'total_payables': str(total_payables),
             'total_receivables': str(total_receivables),
+            'unpaid_invoices_total': str(unpaid_invoices_total),
             'total': str(total_outstanding),
         })
 

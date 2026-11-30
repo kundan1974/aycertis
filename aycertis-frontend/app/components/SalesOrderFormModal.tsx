@@ -19,6 +19,8 @@ const EMPTY_FORM = {
   payment_due_date: "",
   status: "pending",
   payment_status: "pending",
+  prescribing_doctor: "",
+  prescription_reference: "",
   remarks: "",
   items: [] as any[],
 };
@@ -58,6 +60,8 @@ export default function SalesOrderFormModal({
         payment_due_date: initialData.payment_due_date || "",
         status: initialData.status || "pending",
         payment_status: initialData.payment_status || "pending",
+        prescribing_doctor: initialData.prescribing_doctor || "",
+        prescription_reference: initialData.prescription_reference || "",
         remarks: initialData.remarks || "",
         items: (initialData.items || []).map((item: any) => ({
           id: item.id,
@@ -198,6 +202,8 @@ export default function SalesOrderFormModal({
       payment_due_date: form.payment_due_date || null,
       status: form.status,
       payment_status: form.payment_status,
+      prescribing_doctor: form.prescribing_doctor || "",
+      prescription_reference: form.prescription_reference || "",
       remarks: form.remarks || "",
       items: form.items.map((item: any) => ({
         product_id: Number(item.product_id),
@@ -212,8 +218,8 @@ export default function SalesOrderFormModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl border border-blue-100/50 w-full max-w-2xl p-8 relative max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4">
+      <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-blue-100/50 w-full max-w-2xl p-8 relative max-h-[90vh] overflow-y-auto">
         <button
           className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-2xl transition-colors duration-200"
           onClick={onClose}

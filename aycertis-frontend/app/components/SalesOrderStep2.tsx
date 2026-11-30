@@ -1,4 +1,4 @@
-import React from "react";
+import type { ChangeEvent, FC } from "react";
 
 interface SalesOrderStep2Props {
   products: any[];
@@ -7,14 +7,14 @@ interface SalesOrderStep2Props {
   itemDraft: any;
   itemEditIndex: number | null;
   itemError: string;
-  onItemDraftChange: (e: React.ChangeEvent<any>) => void;
+  onItemDraftChange: (e: ChangeEvent<any>) => void;
   onAddItem: () => void;
   onEditItem: (idx: number) => void;
   onDeleteItem: (idx: number) => void;
   onCancelEdit: () => void;
 }
 
-const SalesOrderStep2: React.FC<SalesOrderStep2Props> = ({
+const SalesOrderStep2: FC<SalesOrderStep2Props> = ({
   products,
   batches,
   items,

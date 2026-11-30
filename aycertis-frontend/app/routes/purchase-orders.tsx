@@ -3,6 +3,7 @@ import MainLayout from "../components/MainLayout";
 import PurchaseOrderFormModal from "../components/PurchaseOrderFormModal";
 import PurchaseOrderReceiveModal from "../components/PurchaseOrderReceiveModal";
 import PurchaseOrderViewModal from "../components/PurchaseOrderViewModal";
+import { ConfirmDialog, StatusBadge } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { apiFetch, getAccessToken, unwrapList, type PurchaseOrder } from "../lib/api";
 
@@ -156,36 +157,6 @@ export function PurchaseOrdersTab() {
     return matchesSearch && matchesStatus && matchesPayment;
   });
 
-  const statusBadge = (s: string) => {
-    switch (s) {
-      case "pending":
-        return "bg-blue-100 text-blue-700";
-      case "received":
-        return "bg-green-100 text-green-700";
-      case "paid":
-        return "bg-emerald-100 text-emerald-700";
-      case "cancelled":
-        return "bg-red-100 text-red-700";
-      default:
-        return "bg-slate-100 text-slate-700";
-    }
-  };
-
-  const paymentBadge = (s: string) => {
-    switch (s) {
-      case "pending":
-        return "bg-amber-100 text-amber-700";
-      case "partial":
-        return "bg-blue-100 text-blue-700";
-      case "paid":
-        return "bg-emerald-100 text-emerald-700";
-      case "overdue":
-        return "bg-red-100 text-red-700";
-      default:
-        return "bg-slate-100 text-slate-700";
-    }
-  };
-
   return (
     <div className="max-w-7xl mx-auto">
       <PurchaseOrderViewModal
@@ -210,39 +181,23 @@ export function PurchaseOrdersTab() {
         onSuccess={fetchOrders}
       />
 
-      {/* Delete Confirmation Modal */}
-      {deleteTarget && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/30 backdrop-blur-sm z-50">
-          <div className="bg-white rounded-2xl shadow-2xl border border-red-100/50 p-8 w-full max-w-md mx-4">
-            <h2 className="text-2xl font-bold text-slate-800 mb-2">Delete Purchase Order</h2>
-            <p className="text-slate-600 text-sm mb-4">
-              Are you sure you want to delete <span className="font-semibold text-red-600">PO#{deleteTarget.id}</span>?
-            </p>
-            {deleteError && <div className="text-red-600 text-sm mb-4">{deleteError}</div>}
-            <div className="flex gap-3 mt-6">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteTarget(null);
-                  setDeleteError("");
-                }}
-                disabled={deleting}
-                className="flex-1 px-4 py-2.5 bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                disabled={deleting}
-                className="flex-1 px-4 py-2.5 bg-red-600 text-white rounded-xl hover:bg-red-700 font-medium"
-              >
-                {deleting ? "Deleting..." : "Delete"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete Purchase Order"
+        message={
+          <>
+            Are you sure you want to delete{" "}
+            <span className="font-semibold text-red-600">PO#{deleteTarget?.id}</span>?
+          </>
+        }
+        loading={deleting}
+        error={deleteError}
+        onCancel={() => {
+          setDeleteTarget(null);
+          setDeleteError("");
+        }}
+        onConfirm={confirmDelete}
+      />
 
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10">
@@ -423,14 +378,10 @@ export function PurchaseOrdersTab() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusBadge(order.status)}`}>
-                        {order.status || "--"}
-                      </span>
+                      <StatusBadge status={order.status} />
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${paymentBadge(order.payment_status)}`}>
-                        {order.payment_status || "--"}
-                      </span>
+                      <StatusBadge status={order.payment_status} />
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-slate-700 font-semibold text-sm">₹{order.total_amount || "--"}</span>

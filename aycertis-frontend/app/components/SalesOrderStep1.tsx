@@ -1,4 +1,4 @@
-import React from "react";
+import type { ChangeEvent, FC } from "react";
 
 const STATUS_OPTIONS = [
   { value: "pending", label: "Pending" },
@@ -21,8 +21,8 @@ interface SalesOrderStep1Props {
   error?: string | null;
 }
 
-const SalesOrderStep1: React.FC<SalesOrderStep1Props> = ({ value, onChange, disabled, customers, error }) => {
-  function handleChange(e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) {
+const SalesOrderStep1: FC<SalesOrderStep1Props> = ({ value, onChange, disabled, customers, error }) => {
+  function handleChange(e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) {
     const { name, value: v } = e.target;
     onChange({ ...value, [name]: v });
   }
@@ -121,6 +121,32 @@ const SalesOrderStep1: React.FC<SalesOrderStep1Props> = ({ value, onChange, disa
               </svg>
             </span>
           </div>
+        </div>
+      </div>
+      <div className="flex gap-4">
+        <div className="flex-1">
+          <label className="block font-medium text-slate-800 mb-1">Prescribing Doctor (B2C / Schedule H1)</label>
+          <input
+            type="text"
+            name="prescribing_doctor"
+            value={value.prescribing_doctor || ""}
+            onChange={handleChange}
+            placeholder="e.g. Dr. A. Sharma (Reg #)"
+            className="w-full border border-blue-200/50 rounded px-3 py-2 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
+            disabled={disabled}
+          />
+        </div>
+        <div className="flex-1">
+          <label className="block font-medium text-slate-800 mb-1">Prescription Ref #</label>
+          <input
+            type="text"
+            name="prescription_reference"
+            value={value.prescription_reference || ""}
+            onChange={handleChange}
+            placeholder="e.g. RX-2026-001"
+            className="w-full border border-blue-200/50 rounded px-3 py-2 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
+            disabled={disabled}
+          />
         </div>
       </div>
       <div>

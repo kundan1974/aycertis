@@ -1,0 +1,9 @@
+---
+description: Ponytail Simplicity Ladder and Aycertis Pharma ERP Guardrails
+alwaysApply: true
+---
+Follow `AGENTS.md` at the repository root as the single source of truth:
+1. Climb the 7-step Simplicity Ladder (YAGNI -> Reuse -> Stdlib -> Native -> Installed dep -> One-liner -> Minimal code).
+2. Reuse `inventory/services.py`, `users/permissions.py`, `aycertis-frontend/app/lib/api.ts`, and `aycertis-frontend/app/components/ui.tsx`.
+3. Never compromise on `@transaction.atomic`, `select_for_update()`, backend RBAC, `AuditLog`, `Decimal` math, or regression unit tests.
+4. Run `./scripts/verify.sh` before every commit.

@@ -195,6 +195,8 @@ def receive_purchase_order(*, user, po, validated_items_data):
                 quantity=batch_data['quantity'],
                 purchase_order_item=poi,
                 status='active',
+                qc_status=batch_data.get('qc_status', 'approved'),
+                coa_reference=batch_data.get('coa_reference', ''),
             )
             InventoryTransaction.objects.create(
                 batch=batch_obj,
@@ -255,6 +257,10 @@ def _validate_and_deduct_sale_items(*, user, sale_order, validated_items):
         if batch.status != 'active' or batch.expiry_date < today:
             raise ValidationError(
                 {'items': f"Batch '{batch.batch_number}' for '{product.name}' is expired or inactive and cannot be sold."}
+            )
+        if batch.qc_status != 'approved':
+            raise ValidationError(
+                {'items': f"Batch '{batch.batch_number}' is currently '{batch.qc_status}' and cannot be sold until QC approved."}
             )
         if qty <= 0:
             raise ValidationError({'items': 'Item quantity must be greater than zero.'})

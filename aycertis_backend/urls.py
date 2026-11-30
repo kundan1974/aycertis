@@ -21,4 +21,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/auth/', include('users.urls')),
     path('api/inventory/', include('inventory.urls')),  # Inventory API endpoints
+    path('api/billing/', include('billing.urls')),  # GST Invoices, Receipts & Aging
+    path('api/hr/', include('hr.urls')),  # Employees, Attendance, Leaves, TA/DA & Payroll
 ]

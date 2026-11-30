@@ -1,4 +1,4 @@
-import React from "react";
+import type { ChangeEvent, FC } from "react";
 
 const STATUS_OPTIONS = [
   { value: "pending", label: "Pending" },
@@ -21,8 +21,8 @@ interface PurchaseOrderStep1Props {
   error?: string | null;
 }
 
-const PurchaseOrderStep1: React.FC<PurchaseOrderStep1Props> = ({ value, onChange, disabled, manufacturers, error }) => {
-  function handleChange(e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) {
+const PurchaseOrderStep1: FC<PurchaseOrderStep1Props> = ({ value, onChange, disabled, manufacturers, error }) => {
+  function handleChange(e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) {
     const { name, value: v } = e.target;
     onChange({ ...value, [name]: v });
   }

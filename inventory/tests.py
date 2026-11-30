@@ -477,3 +477,55 @@ class InventoryWorkflowAndRBACTests(APITestCase):
         audit_res = self.client.get('/api/inventory/audit-logs/')
         self.assertEqual(audit_res.status_code, status.HTTP_200_OK)
         self.assertGreater(len(audit_res.data), 0)
+
+    def test_qc_quarantined_batch_blocked_and_per_product_reorder_level(self):
+        # Product with custom reorder_level=50 and usable stock=30 should appear in low-stock report
+        high_reorder = Product.objects.create(
+            name='Insulin Glargine',
+            category='Diabetology',
+            unit='pen',
+            reorder_level=50,
+            storage_condition='cold_chain',
+        )
+        Batch.objects.create(
+            product=high_reorder,
+            batch_number='INS-01',
+            manufacture_date=self.today - timedelta(days=10),
+            expiry_date=self.today + timedelta(days=180),
+            quantity=30,
+            status='active',
+            qc_status='approved',
+        )
+        quarantined = Batch.objects.create(
+            product=self.product_a,
+            batch_number='QUAR-01',
+            manufacture_date=self.today - timedelta(days=5),
+            expiry_date=self.today + timedelta(days=200),
+            quantity=50,
+            status='active',
+            qc_status='quarantined',
+        )
+
+        # Quarantined batch cannot be sold
+        self.client.force_authenticate(user=self.sales)
+        bad_sale = self.client.post(
+            '/api/inventory/sale-orders/',
+            {
+                'customer_id': self.customer.id,
+                'order_date': str(self.today),
+                'items': [{'product_id': self.product_a.id, 'batch_id': quarantined.id, 'quantity': 5, 'unit_price': '10.00'}],
+            },
+            format='json',
+        )
+        self.assertEqual(bad_sale.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Quarantined batch excluded from ?available_only=true
+        avail = self.client.get('/api/inventory/batches/?available_only=true').data
+        self.assertNotIn('QUAR-01', [b['batch_number'] for b in avail])
+
+        # Default low-stock report uses each product's reorder_level
+        low_default = self.client.get('/api/inventory/reports/low-stock/').data
+        low_map = {row['product__name']: row for row in low_default}
+        self.assertIn('Insulin Glargine', low_map)
+        self.assertEqual(low_map['Insulin Glargine']['reorder_level'], 50)
+        self.assertEqual(low_map['Insulin Glargine']['total_quantity'], 30)

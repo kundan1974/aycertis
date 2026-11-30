@@ -67,10 +67,11 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
-    'rest_framework.authtoken',
     'rest_framework_simplejwt.token_blacklist',
     'users',
     'inventory',
+    'billing',
+    'hr',
     'django_filters',
 ]
 
@@ -227,6 +228,16 @@ LOGGING = {
             'propagate': False,
         },
         'inventory': {
+            'handlers': ['file', 'console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+        'billing': {
+            'handlers': ['file', 'console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+        'hr': {
             'handlers': ['file', 'console'],
             'level': 'INFO',
             'propagate': False,

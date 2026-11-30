@@ -1,4 +1,4 @@
-import React from "react";
+import type { FC, ReactNode } from "react";
 
 interface SalesOrderViewModalProps {
   open: boolean;
@@ -8,18 +8,18 @@ interface SalesOrderViewModalProps {
   error?: string;
 }
 
-const field = (label: string, value: React.ReactNode) => (
+const field = (label: string, value: ReactNode) => (
   <div className="mb-2">
     <div className="text-xs text-slate-500 font-medium">{label}</div>
     <div className="text-base text-slate-800 font-semibold">{value || <span className="text-slate-400">--</span>}</div>
   </div>
 );
 
-const SalesOrderViewModal: React.FC<SalesOrderViewModalProps> = ({ open, onClose, order, loading, error }) => {
+const SalesOrderViewModal: FC<SalesOrderViewModalProps> = ({ open, onClose, order, loading, error }) => {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl border border-blue-100/50 w-full max-w-3xl p-8 relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4">
+      <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-blue-100/50 w-full max-w-3xl p-8 relative max-h-[90vh] overflow-y-auto">
         <button
           className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-2xl transition-colors duration-200"
           onClick={onClose}

@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { getAccessToken } from "../lib/api";
-import Sidebar from "./Sidebar";
+import Sidebar, { type NavSection } from "./Sidebar";
 
 interface MainLayoutProps {
-  active: "dashboard" | "inventory" | "orders" | "reports";
+  active: NavSection;
   children: React.ReactNode;
 }
 
@@ -28,7 +28,7 @@ export default function MainLayout({ active, children }: MainLayoutProps) {
     const displayUser = user || ({} as Partial<NonNullable<typeof user>>);
 
     return (
-      <div className="min-h-screen flex bg-gradient-to-br from-slate-50 via-blue-50 to-green-50">
+      <div className="min-h-screen flex bg-gradient-to-br from-slate-50 via-blue-50 to-green-50 text-slate-900">
         <Sidebar
           active={active}
           user={displayUser}
@@ -38,8 +38,8 @@ export default function MainLayout({ active, children }: MainLayoutProps) {
         <main className="flex-1 p-8 overflow-auto">{children}</main>
         {/* User Profile Modal */}
         {profileOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm">
-            <div className="bg-white/90 backdrop-blur-sm rounded-2xl shadow-2xl border border-blue-100/50 p-8 w-full max-w-md relative">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4">
+            <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-blue-100/50 p-8 w-full max-w-md relative">
               <button
                 className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-2xl transition-colors duration-200"
                 onClick={() => setProfileOpen(false)}

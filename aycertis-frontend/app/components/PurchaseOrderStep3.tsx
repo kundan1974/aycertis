@@ -1,4 +1,4 @@
-import React from "react";
+import type { FC } from "react";
 
 interface PurchaseOrderStep3Props {
   form: any;
@@ -8,7 +8,7 @@ interface PurchaseOrderStep3Props {
   onSubmit: () => void;
 }
 
-const PurchaseOrderStep3: React.FC<PurchaseOrderStep3Props> = ({
+const PurchaseOrderStep3: FC<PurchaseOrderStep3Props> = ({
   form,
   manufacturers,
   products,

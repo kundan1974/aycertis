@@ -97,3 +97,18 @@ class AuditLogPermission(RoleBasedPermission):
     read_roles = ('admin',)
     write_roles = ()
     delete_roles = ()
+
+
+class IsHRManager(permissions.BasePermission):
+    """Allows access to Admin and HR roles."""
+
+    def has_permission(self, request, view):
+        return _user_role(request.user) in ('admin', 'hr')
+
+
+class HRPermission(RoleBasedPermission):
+    """Employee master records: Admin & HR read/write; Admin only deletes."""
+
+    read_roles = ('admin', 'hr')
+    write_roles = ('admin', 'hr')
+    delete_roles = ('admin',)

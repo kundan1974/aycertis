@@ -1,4 +1,4 @@
-import React from "react";
+import type { ChangeEvent, FC } from "react";
 
 interface PurchaseOrderStep2Props {
   products: any[];
@@ -8,14 +8,14 @@ interface PurchaseOrderStep2Props {
   itemDraft: any;
   itemEditIndex: number | null;
   itemError: string;
-  onItemDraftChange: (e: React.ChangeEvent<any>) => void;
+  onItemDraftChange: (e: ChangeEvent<any>) => void;
   onAddItem: () => void;
   onEditItem: (idx: number) => void;
   onDeleteItem: (idx: number) => void;
   onCancelEdit: () => void;
 }
 
-const PurchaseOrderStep2: React.FC<PurchaseOrderStep2Props> = ({
+const PurchaseOrderStep2: FC<PurchaseOrderStep2Props> = ({
   products,
   productsLoading = false,
   productsError,
